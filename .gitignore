@@ -112,3 +112,7 @@ temp/
 _tmp/
 __pycache__/
 *.pyc
+
+# Local dev helper scripts
+run-api-dev.cmd
+start-api.ps1
