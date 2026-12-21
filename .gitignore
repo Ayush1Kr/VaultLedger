@@ -59,6 +59,7 @@ Build.log
 appsettings.Development.json
 appsettings.*.local.json
 !appsettings.example.json
+Properties/launchSettings.json
 
 # Entity Framework migrations snapshot (generated)
 **/Migrations/*ModelSnapshot.cs
