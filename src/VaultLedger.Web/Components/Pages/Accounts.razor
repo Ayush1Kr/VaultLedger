@@ -1,0 +1,81 @@
+@page "/accounts"
+@inject VaultLedger.Web.Components.Services.AccountService AccountService
+
+@rendermode InteractiveServer
+
+<PageTitle>Accounts</PageTitle>
+
+<div class="container">
+  <h2 class="page-title">Account Management</h2>
+
+  <div class="card mt-2">
+    <div class="card-header"><span class="card-title">All Accounts</span></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Account Number</th><th>Customer</th><th>Type</th><th>Currency</th><th>Ledger Balance</th><th>Hold</th><th>Available</th><th>Status</th><th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @foreach (var a in allAccounts)
+          {
+            <tr>
+              <td><strong>@a.AccountNumber</strong></td>
+              <td>@a.CustomerCode</td>
+              <td>@a.AccountType</td>
+              <td>@a.Currency</td>
+              <td>@a.LedgerBalance.ToString("N2")</td>
+              <td>@a.HoldBalance.ToString("N2")</td>
+              <td><strong>@a.AvailableBalance.ToString("N2")</strong></td>
+              <td><span class="status-@(a.Status.ToLower())">@a.Status</span></td>
+              <td>
+                @if (a.Status == "Active")
+                {
+                  <button class="btn btn-sm btn-danger" @onclick="() => ToggleAccount(a.Id, true)">Freeze</button>
+                }
+                else
+                {
+                  <button class="btn btn-sm btn-success" @onclick="() => ToggleAccount(a.Id, false)">Unfreeze</button>
+                }
+              </td>
+            </tr>
+          }
+          @if (allAccounts.Count == 0)
+          {
+            <tr><td colspan="9" class="text-muted text-center">No accounts found.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+@code {
+  private List<AccountDto> allAccounts = new();
+  private bool IsLoading = true;
+
+  protected override async Task OnInitializedAsync()
+  {
+    await Load();
+    IsLoading = false;
+  }
+
+  private async Task Load()
+  {
+    try { allAccounts = await AccountService.GetAccountsAsync() ?? new(); }
+    catch { allAccounts = new(); }
+  }
+
+  private async Task ToggleAccount(int id, bool freeze)
+  {
+    try
+    {
+      var ok = freeze
+        ? await AccountService.FreezeAsync(id)
+        : await AccountService.UnfreezeAsync(id);
+      if (ok) await Load();
+    }
+    catch { }
+  }
+}

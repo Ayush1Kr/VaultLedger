@@ -1,0 +1,123 @@
+﻿@using VaultLedger.Web.Components.Services
+@inherits LayoutComponentBase
+
+<link rel="stylesheet" href="css/site.css" />
+
+<div class="app-shell">
+  <div class="overlay @(_showOverlay ? "show" : "")" @onclick="ToggleSidebar"></div>
+
+  <aside class="sidebar @(_collapsed ? "collapsed" : "")" aria-label="Main navigation">
+    <div class="sidebar-header">
+      <div class="brand-icon">VL</div>
+      <div>VaultLedger</div>
+    </div>
+    <nav>
+      <a class="sidebar-item @(ActivePage == "dashboard" ? "active" : "")" href="dashboard" @onclick="() => GoDashboard()">
+        <span class="icon">&#128200;</span> Dashboard
+      </a>
+      <a class="sidebar-item @(ActivePage == "customers" ? "active" : "")" href="customers" @onclick="() => GoCustomers()">
+        <span class="icon">&#128100;</span> Customers
+      </a>
+      <a class="sidebar-item @(ActivePage == "accounts" ? "active" : "")" href="accounts" @onclick="() => GoAccounts()">
+        <span class="icon">&#128173;</span> Accounts
+      </a>
+      <a class="sidebar-item @(ActivePage == "transfers" ? "active" : "")" href="transfers" @onclick="() => GoTransfers()">
+        <span class="icon">&#128176;</span> Transfers
+      </a>
+      <a class="sidebar-item @(ActivePage == "holds" ? "active" : "")" href="holds" @onclick="() => GoHolds()">
+        <span class="icon">&#128274;</span> Holds / Escrow
+      </a>
+      <a class="sidebar-item @(ActivePage == "splits" ? "active" : "")" href="split-payments" @onclick="() => GoSplits()">
+        <span class="icon">&#128073;</span> Split Payments
+      </a>
+      <a class="sidebar-item @(ActivePage == "si" ? "active" : "")" href="standing-instructions" @onclick="() => GoSi()">
+        <span class="icon">&#128197;</span> Standing Instructions
+      </a>
+      <a class="sidebar-item @(ActivePage == "fraud" ? "active" : "")" href="fraud" @onclick="() => GoFraud()">
+        <span class="icon">&#128681;</span> Fraud Alerts
+      </a>
+      <a class="sidebar-item @(ActivePage == "eod" ? "active" : "")" href="eod" @onclick="() => GoEod()">
+        <span class="icon">&#128202;</span> EOD / Reconciliation
+      </a>
+      <a class="sidebar-item @(ActivePage == "mc" ? "active" : "")" href="maker-checker" @onclick="() => GoMc()">
+        <span class="icon">&#128101;</span> Maker-Checker
+      </a>
+      <a class="sidebar-item @(ActivePage == "audit" ? "active" : "")" href="audit" @onclick="() => GoAudit()">
+        <span class="icon">&#128209;</span> Audit Log
+      </a>
+      <a class="sidebar-item @(ActivePage == "admin" ? "active" : "")" href="admin" @onclick="() => GoAdmin()">
+        <span class="icon">&#128081;</span> Admin
+      </a>
+    </nav>
+    <div class="sidebar-footer">
+      VaultLedger Core Banking<br /><small style="color:#64748b;">Local • Double-Entry Ledger</small>
+    </div>
+  </aside>
+
+  <div class="main-content">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="burger" @onclick="ToggleSidebar">&#9776;</button>
+        <div class="page-title">@PageTitle</div>
+      </div>
+      <div class="user-chip">
+        <div class="user-avatar">@UserInitials</div>
+        <div>@UserName</div>
+      </div>
+    </header>
+
+    <div class="container">
+      @Body
+    </div>
+  </div>
+</div>
+
+@code {
+  private bool _collapsed = true;
+  private bool _showOverlay = false;
+  private string ActivePage { get; set; } = "dashboard";
+  private string PageTitle { get; set; } = "Dashboard";
+  private string UserName { get; set; } = "Admin User";
+  private string UserInitials { get; set; } = "AU";
+
+  private void ToggleSidebar()
+  {
+    _collapsed = !_collapsed;
+    _showOverlay = !_collapsed;
+  }
+
+  private void GoDashboard() => SetActive("dashboard");
+  private void GoCustomers() => SetActive("customers");
+  private void GoAccounts() => SetActive("accounts");
+  private void GoTransfers() => SetActive("transfers");
+  private void GoHolds() => SetActive("holds");
+  private void GoSplits() => SetActive("splits");
+  private void GoSi() => SetActive("si");
+  private void GoFraud() => SetActive("fraud");
+  private void GoEod() => SetActive("eod");
+  private void GoMc() => SetActive("mc");
+  private void GoAudit() => SetActive("audit");
+  private void GoAdmin() => SetActive("admin");
+
+  private void SetActive(string page)
+  {
+    ActivePage = page;
+    PageTitle = page switch
+    {
+      "dashboard" => "Live Operations Dashboard",
+      "customers" => "Customer Management",
+      "accounts" => "Account Management",
+      "transfers" => "Payments & Transfers",
+      "holds" => "Holds / Escrow",
+      "splits" => "Split Payments",
+      "si" => "Standing Instructions",
+      "fraud" => "Fraud & Risk",
+      "eod" => "EOD & Reconciliation",
+      "mc" => "Maker-Checker",
+      "audit" => "Audit Trail",
+      "admin" => "System Administration",
+      _ => page
+    };
+    ToggleSidebar();
+  }
+}

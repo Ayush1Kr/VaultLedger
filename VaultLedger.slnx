@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/VaultLedger.API/VaultLedger.API.csproj" />
+    <Project Path="src/VaultLedger.Core/VaultLedger.Core.csproj" />
+    <Project Path="src/VaultLedger.Infrastructure/VaultLedger.Infrastructure.csproj" />
+    <Project Path="src/VaultLedger.Services/VaultLedger.Services.csproj" />
+    <Project Path="src/VaultLedger.Web/VaultLedger.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/VaultLedger.Tests/VaultLedger.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,143 @@
+@page "/holds"
+@inject VaultLedger.Web.Components.Services.HoldService HoldService
+
+@rendermode InteractiveServer
+
+<PageTitle>Holds / Escrow</PageTitle>
+
+<div class="container">
+  <h2 class="page-title">Holds, Escrow & 2-Phase Settlement</h2>
+
+  <div class="grid grid-cols-2">
+    <div class="card">
+      <div class="card-header"><span class="card-title">Place Authorization Hold</span></div>
+      @if (!string.IsNullOrEmpty(HoldError))
+      {
+        <div class="alert alert-danger mt-2">@HoldError</div>
+      }
+      @if (!string.IsNullOrEmpty(HoldSuccess))
+      {
+        <div class="alert alert-success mt-2">Hold placed. Hold ID: <strong>@HoldId</strong></div>
+      }
+      <EditForm Model="hold" OnValidSubmit="HandlePlaceHold">
+        <div class="input-row-2">
+          <div class="form-group">
+            <label class="form-label">Account ID</label>
+            <input class="form-control" type="number" @bind="hold.AccountId" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Amount</label>
+            <input class="form-control" type="number" step="0.0001" @bind="hold.Amount" />
+          </div>
+        </div>
+        <div class="input-row-2">
+          <div class="form-group">
+            <label class="form-label">Currency Code</label>
+            <input class="form-control" @bind="hold.CurrencyCode" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Purpose (e.g. card auth, cheque clearance)</label>
+            <input class="form-control" @bind="hold.Purpose" />
+          </div>
+        </div>
+        <div class="form-group mt-2">
+          <label class="form-label">Authorization Reference (card auth / escrow ref)</label>
+          <input class="form-control" @bind="hold.AuthReference" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-full mt-2">Place Hold</button>
+      </EditForm>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="card-title">Capture / Release Hold</span></div>
+      <div class="input-row-2 mt-2">
+        <div class="form-group">
+          <label class="form-label">Hold ID</label>
+          <input class="form-control" type="number" @bind="captureHoldId" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Decided By</label>
+          <input class="form-control" @bind="decidedBy" placeholder="staff-id" />
+        </div>
+      </div>
+      <div class="mt-2 flex gap-2">
+        <button class="btn btn-success btn-full" @onclick="HandleCapture">Capture (settle hold)</button>
+        <button class="btn btn-danger btn-full" @onclick="HandleRelease">Release (void hold)</button>
+      </div>
+      @if (!string.IsNullOrEmpty(OpResult))
+      {
+        <div class="alert @(OpSuccess ? "alert-success" : "alert-danger") mt-2">@OpResult</div>
+      }
+    </div>
+  </div>
+
+  <div class="card mt-2">
+    <div class="card-header"><span class="card-title">Concept</span></div>
+    <p class="text-muted" style="font-size: 0.88rem; line-height: 1.6;">
+      Two-phase transfer: <strong>Place</strong> reserves funds (increases HoldBalance, reduces AvailableBalance) without moving LedgerBalance. <strong>Capture</strong> converts the hold into a settled ledger debit. <strong>Release</strong> voids the hold and restores AvailableBalance — just like card network auth/capture or marketplace escrow.
+    </p>
+  </div>
+</div>
+
+@code {
+  private HoldModel hold = new();
+  private string HoldError = "", HoldSuccess = "", HoldId = "";
+  private int captureHoldId;
+  private string decidedBy = "web-operator";
+  private string OpResult = "";
+  private bool OpSuccess;
+
+  private class HoldModel
+  {
+    public int AccountId { get; set; }
+    public decimal Amount { get; set; }
+    public string CurrencyCode { get; set; } = "INR";
+    public string Purpose { get; set; } = "Card authorization";
+    public string? AuthReference { get; set; }
+  }
+
+  private async Task HandlePlaceHold()
+  {
+    HoldError = ""; HoldSuccess = ""; HoldId = "";
+    try
+    {
+      var result = await HoldService.PlaceHoldAsync(
+        hold.AccountId, hold.Amount, hold.CurrencyCode, hold.Purpose, hold.AuthReference);
+      if (result != null && result.Success)
+      {
+        HoldSuccess = "ok";
+        HoldId = result.HoldId.ToString();
+        hold = new HoldModel { CurrencyCode = "INR", Purpose = "Card authorization" };
+      }
+      else
+      {
+        HoldError = result?.ErrorMessage ?? "Hold placement failed.";
+      }
+    }
+    catch (Exception ex) { HoldError = ex.Message; }
+  }
+
+  private async Task HandleCapture()
+  {
+    OpResult = ""; OpSuccess = false;
+    try
+    {
+      var ok = await HoldService.CaptureAsync(captureHoldId, null, decidedBy);
+      OpSuccess = ok;
+      OpResult = ok ? "Hold captured and settled." : "Capture failed.";
+    }
+    catch (Exception ex) { OpResult = ex.Message; OpSuccess = false; }
+  }
+
+  private async Task HandleRelease()
+  {
+    OpResult = ""; OpSuccess = false;
+    try
+    {
+      var ok = await HoldService.ReleaseAsync(captureHoldId, decidedBy);
+      OpSuccess = ok;
+      OpResult = ok ? "Hold released and funds restored." : "Release failed.";
+    }
+    catch (Exception ex) { OpResult = ex.Message; OpSuccess = false; }
+  }
+}

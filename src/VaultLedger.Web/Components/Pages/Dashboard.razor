@@ -1,0 +1,153 @@
+@page "/dashboard"
+@inject VaultLedger.Web.Components.Services.AccountService AccountService
+@inject VaultLedger.Web.Components.Services.FraudService FraudService
+@inject VaultLedger.Web.Components.Services.EodService EodService
+
+@rendermode InteractiveServer
+
+<PageTitle>Dashboard</PageTitle>
+
+<div class="container">
+@if (IsLoading)
+{
+    <div class="text-center py-8">
+        <div class="spinner"></div>
+        <p class="mt-2 text-muted">Loading dashboard...</p>
+    </div>
+}
+else
+{
+    <div class="grid grid-cols-4">
+        <div class="card stat-card">
+            <div class="card-header"><span class="card-title">Total Accounts</span></div>
+            <p class="stat-value">@TotalAccounts</p>
+            <p class="stat-label">Across all currencies</p>
+        </div>
+        <div class="card stat-card">
+            <div class="card-header"><span class="card-title">Total Ledger Balance</span></div>
+            <p class="stat-value">@TotalLedgerBalance.ToString("N2") INR</p>
+            <p class="stat-label">Settled funds</p>
+        </div>
+        <div class="card stat-card">
+            <div class="card-header"><span class="card-title">Hold / Lien Balance</span></div>
+            <p class="stat-value">@TotalHoldBalance.ToString("N2") INR</p>
+            <p class="stat-label">Funds under hold</p>
+        </div>
+        <div class="card stat-card">
+            <div class="card-header"><span class="card-title">Available Balance</span></div>
+            <p class="stat-value">@TotalAvailableBalance.ToString("N2") INR</p>
+            <p class="stat-label">Ledger − Hold</p>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-2" style="margin-top: 1rem;">
+        <div class="card">
+            <div class="card-header"><span class="card-title">Recent Accounts</span></div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>Account</th><th>Customer</th><th>Currency</th><th>Status</th><th>Balance</th></tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var a in Accounts.Take(6))
+                    {
+                        <tr>
+                            <td><strong>@a.AccountNumber</strong></td>
+                            <td>@a.CustomerCode</td>
+                            <td>@a.Currency</td>
+                            <td><span class="status-@(a.Status.ToLower())">@a.Status</span></td>
+                            <td>@a.LedgerBalance.ToString("N2")</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span class="card-title">Fraud Alerts (Open)</span></div>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Code</th><th>Rule</th><th>Action</th><th>Time</th></tr></thead>
+                    <tbody>
+                    @foreach (var f in FraudAlerts.Take(6))
+                    {
+                        <tr>
+                            <td><strong>@f.AlertCode</strong></td>
+                            <td>@f.RuleCode</td>
+                            <td><span class="badge badge-@ActionBadgeClass(f.ActionTaken)">@f.ActionTaken</span></td>
+                            <td>@f.CreatedAt.ToString("HH:mm:ss")</td>
+                        </tr>
+                    }
+                    @if (FraudAlerts.Count == 0)
+                    {
+                        <tr><td colspan="4" class="text-muted text-center">No open alerts</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="card" style="margin-top: 1rem;">
+        <div class="card-header"><span class="card-title">Trial Balance Verification</span></div>
+        <div class="input-row-3 mt-2">
+            <div class="form-group">
+                <label class="form-label">Run EOD Trial Balance</label>
+                <button class="btn btn-primary btn-full" @onclick="RunTrialBalance">Run Trial Balance</button>
+            </div>
+        </div>
+        @if (TrialResult != null)
+        {
+            <div class="alert @(TrialResult.Balanced ? "alert-success" : "alert-danger") mt-2">
+                <strong>@(TrialResult.Balanced ? "BALANCED" : "OUT OF BALANCE")</strong> — Debits: @TrialResult.TotalDebits.ToString("N2") | Credits: @TrialResult.TotalCredits.ToString("N2") | Diff: @TrialResult.Difference.ToString("N4") | Journals: @TrialResult.JournalCount
+            </div>
+        }
+    </div>
+}
+</div>
+
+@code {
+    private bool IsLoading = true;
+    private List<AccountDto> Accounts = new();
+    private List<FraudAlertDto> FraudAlerts = new();
+    private TrialBalanceResult? TrialResult;
+    private int TotalAccounts;
+    private decimal TotalLedgerBalance, TotalHoldBalance, TotalAvailableBalance;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        IsLoading = true;
+        try
+        {
+            Accounts = await AccountService.GetAccountsAsync() ?? new();
+            FraudAlerts = await FraudService.GetAlertsAsync() ?? new();
+
+            TotalAccounts = Accounts.Count;
+            TotalLedgerBalance = Accounts.Sum(a => a.LedgerBalance);
+            TotalHoldBalance = Accounts.Sum(a => a.HoldBalance);
+            TotalAvailableBalance = Accounts.Sum(a => a.AvailableBalance);
+        }
+        catch { }
+        finally { IsLoading = false; }
+    }
+
+    private async Task RunTrialBalance()
+    {
+        try { TrialResult = await EodService.TrialBalanceAsync(); }
+        catch { TrialResult = null; }
+    }
+
+    private string ActionBadgeClass(string action) => action switch
+    {
+        "BlockAndFreeze" => "danger",
+        "HoldForReview" => "warning",
+        "Challenge" => "info",
+        _ => "dark"
+    };
+}

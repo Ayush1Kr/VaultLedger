@@ -1,0 +1,66 @@
+@page "/statements"
+@inject NavigationManager NavManager
+
+@rendermode InteractiveServer
+
+<PageTitle>Statements</PageTitle>
+
+<div class="container">
+  <h2 class="page-title">Account Statements</h2>
+  <div class="card">
+    <div class="card-header"><span class="card-title">Monthly Statement Generation</span></div>
+    <p class="text-muted" style="font-size: 0.88rem; line-height: 1.6;">
+      Generate monthly PDF/CSV bank statements with opening balance, itemized debits/credits, running balance, and closing balance.
+    </p>
+    <div class="input-row-2 mt-2">
+      <div class="form-group">
+        <label class="form-label">Account Number</label>
+        <input class="form-control" @bind="accountNumber" placeholder="e.g. ACC-001" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Month</label>
+        <input class="form-control" type="month" @bind="statementMonth" @bind:format="yyyy-MM" />
+      </div>
+    </div>
+    <div class="mt-2 flex gap-2">
+      <button class="btn btn-primary" @onclick="DownloadCsv">Download CSV</button>
+      <button class="btn btn-outline" @onclick="DownloadPdf">Download PDF</button>
+    </div>
+    @if (!string.IsNullOrEmpty(StmtResult))
+    {
+      <div class="alert alert-success mt-2">@StmtResult</div>
+    }
+  </div>
+
+  <div class="card mt-2">
+    <div class="card-header"><span class="card-title">Statement Preview (Demo)</span></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Narration</th><th>Debit</th><th>Credit</th><th>Running Balance</th></tr></thead>
+        <tbody>
+          <tr><td>01 Dec</td><td>Opening Balance</td><td>—</td><td>—</td><td>10,000.00</td></tr>
+          <tr><td>05 Dec</td><td>ATM Withdrawal</td><td>500.00</td><td>—</td><td>9,500.00</td></tr>
+          <tr><td>12 Dec</td><td>Salary Credit</td><td>—</td><td>5,000.00</td><td>14,500.00</td></tr>
+          <tr><td>20 Dec</td><td>UPI Payment</td><td>1,200.00</td><td>—</td><td>13,300.00</td></tr>
+          <tr><td>31 Dec</td><td>Closing Balance</td><td>—</td><td>—</td><td>13,300.00</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+@code {
+  private string accountNumber = "";
+  private DateTime statementMonth = DateTime.UtcNow;
+  private string StmtResult = "";
+
+  private void DownloadCsv()
+  {
+    StmtResult = $"CSV statement for {accountNumber} for {statementMonth:yyyy-MM} generated (demo).";
+  }
+
+  private void DownloadPdf()
+  {
+    StmtResult = $"PDF statement for {accountNumber} for {statementMonth:yyyy-MM} generated (demo).";
+  }
+}

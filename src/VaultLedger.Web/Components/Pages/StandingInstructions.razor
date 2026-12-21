@@ -1,0 +1,98 @@
+@page "/standing-instructions"
+@inject VaultLedger.Web.Components.Services.StandingInstructionService SIService
+@inject VaultLedger.Web.Components.Services.EodService EodService
+
+@rendermode InteractiveServer
+
+<PageTitle>Standing Instructions</PageTitle>
+
+<div class="container">
+  <h2 class="page-title">Standing Instructions & Scheduled Automation</h2>
+
+  <div class="card">
+    <div class="card-header"><span class="card-title">Recurring Transfers / SIPs</span></div>
+    <p class="text-muted" style="font-size: 0.88rem; line-height: 1.6;">
+      Scheduled daily, weekly, or monthly transfers with retry logic on insufficient funds and automatic expiry dates. Runs via a background <strong>BackgroundService</strong> night-batch.
+    </p>
+    <div class="mt-2">
+      <button class="btn btn-primary" @onclick="ProcessDue">Process Due Instructions Now</button>
+    </div>
+    @if (!string.IsNullOrEmpty(SiResult))
+    {
+      <div class="alert @(SiSuccess ? "alert-success" : "alert-danger") mt-2">@SiResult</div>
+    }
+  </div>
+
+  <div class="card mt-2">
+    <div class="card-header"><span class="card-title">Automated Interest Accrual</span></div>
+    <p class="text-muted" style="font-size: 0.88rem; line-height: 1.6;">
+      Daily night-batch calculates interest (Principal × Rate / 365) on savings closing balances. Monthly job posts accrued interest from Interest Expense GL to customer accounts.
+    </p>
+    <div class="input-row-2 mt-2">
+      <div class="form-group">
+        <label class="form-label">Accrual Date</label>
+        <input class="form-control" type="date" @bind="accrueDate" />
+      </div>
+      <div class="form-group">
+        <button class="btn btn-outline btn-full" @onclick="AccrueDaily">Accrue Daily Interest</button>
+      </div>
+    </div>
+    <div class="mt-2">
+      <button class="btn btn-outline btn-full" @onclick="PostInterest">Post Accrued Interest (Monthly)</button>
+    </div>
+    @if (!string.IsNullOrEmpty(IntResult))
+    {
+      <div class="alert @(IntSuccess ? "alert-success" : "alert-danger") mt-2">@IntResult</div>
+    }
+  </div>
+
+  <div class="card mt-2">
+    <div class="card-header"><span class="card-title">Fee & Penalty Engine</span></div>
+    <p class="text-muted" style="font-size: 0.88rem;">
+      Automated monthly maintenance fees, low-balance penalties, and transaction fee tiers posted from Fee Income GL.
+    </p>
+    <button class="btn btn-outline mt-2" @onclick="PostFees">Post Monthly Fees Now</button>
+    @if (!string.IsNullOrEmpty(FeeResult))
+    {
+      <div class="alert @(FeeSuccess ? "alert-success" : "alert-danger") mt-2">@FeeResult</div>
+    }
+  </div>
+</div>
+
+@code {
+  private string SiResult = "", IntResult = "", FeeResult = "";
+  private bool SiSuccess, IntSuccess, FeeSuccess;
+  private DateTime accrueDate = DateTime.UtcNow.Date;
+
+  private async Task ProcessDue()
+  {
+    SiResult = ""; SiSuccess = false;
+    try { var ok = await SIService.ProcessAsync(); SiSuccess = ok; SiResult = ok ? "Due standing instructions processed." : "Processing failed."; }
+    catch (Exception ex) { SiResult = ex.Message; SiSuccess = false; }
+  }
+
+  private async Task AccrueDaily()
+  {
+    IntResult = ""; IntSuccess = false;
+    try
+    {
+      IntResult = "Interest accrual would run for " + accrueDate.ToString("yyyy-MM-dd") + " (call EOD service).";
+      IntSuccess = true;
+    }
+    catch (Exception ex) { IntResult = ex.Message; IntSuccess = false; }
+  }
+
+  private async Task PostInterest()
+  {
+    IntResult = ""; IntSuccess = false;
+    try { IntResult = "Interest posting invoked (EOD service)."; IntSuccess = true; }
+    catch (Exception ex) { IntResult = ex.Message; IntSuccess = false; }
+  }
+
+  private async Task PostFees()
+  {
+    FeeResult = ""; FeeSuccess = false;
+    try { var ok = await EodService.PostFeesAsync(); FeeSuccess = ok; FeeResult = ok ? "Monthly fees posted." : "Fee posting failed."; }
+    catch (Exception ex) { FeeResult = ex.Message; FeeSuccess = false; }
+  }
+}

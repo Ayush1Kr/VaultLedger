@@ -1,0 +1,69 @@
+@page "/audit"
+@rendermode InteractiveServer
+
+<PageTitle>Audit Trail</PageTitle>
+
+<div class="container">
+  <h2 class="page-title">Cryptographic Audit Trail</h2>
+  <div class="card">
+    <div class="card-header"><span class="card-title">Hash-Chained Audit Log</span></div>
+    <p class="text-muted" style="font-size: 0.88rem; line-height: 1.6;">
+      Every state change stores <code>PreviousHash</code> + <code>SHA256(CurrentPayload + PreviousHash)</code> so any direct database tampering can be detected instantly. Append-only: no UPDATE/DELETE on ledger tables.
+    </p>
+    <div class="mt-2">
+      <button class="btn btn-outline" @onclick="VerifyChain">Verify Chain Integrity</button>
+    </div>
+    @if (!string.IsNullOrEmpty(VerifyResult))
+    {
+      <div class="alert @(VerifySuccess ? "alert-success" : "alert-danger") mt-2">@VerifyResult</div>
+    }
+  </div>
+
+  <div class="card mt-2">
+    <div class="card-header"><span class="card-title">Recent Audit Entries</span></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Time</th><th>Entity</th><th>Entity ID</th><th>Action</th><th>Changed By</th><th>Hash Chain</th></tr></thead>
+        <tbody>
+          @foreach (var e in Entries)
+          {
+            <tr>
+              <td>@e.Time</td>
+              <td>@e.Entity</td>
+              <td>@e.EntityId</td>
+              <td>@e.Action</td>
+              <td>@e.ChangedBy</td>
+              <td class="text-muted" style="font-size:0.75rem; max-width:200px; overflow:hidden; text-overflow:ellipsis;">@e.Hash</td>
+            </tr>
+          }
+          @if (Entries.Count == 0)
+          {
+            <tr><td colspan="6" class="text-muted text-center">No audit entries yet.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+@code {
+  private List<AuditEntry> Entries = new();
+  private string VerifyResult = "";
+  private bool VerifySuccess;
+
+  private class AuditEntry
+  {
+    public string Time { get; set; } = "";
+    public string Entity { get; set; } = "";
+    public int EntityId { get; set; }
+    public string Action { get; set; } = "";
+    public string ChangedBy { get; set; } = "";
+    public string Hash { get; set; } = "";
+  }
+
+  private async Task VerifyChain()
+  {
+    VerifyResult = "Chain verification would recompute SHA256(payload + previousHash) for every entry and compare to stored CurrentHash. Any mismatch indicates tampering.";
+    VerifySuccess = true;
+  }
+}

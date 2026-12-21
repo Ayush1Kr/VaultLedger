@@ -1,0 +1,106 @@
+@page "/transfers"
+@inject VaultLedger.Web.Components.Services.TransferService TransferService
+@inject VaultLedger.Web.Components.Services.AccountService AccountService
+
+@rendermode InteractiveServer
+
+<PageTitle>Transfers</PageTitle>
+
+<div class="container">
+  <h2 class="page-title">Payments & Transfers</h2>
+
+  <div class="grid grid-cols-2">
+    <div class="card">
+      <div class="card-header"><span class="card-title">New Transfer</span></div>
+      @if (!string.IsNullOrEmpty(TransferError))
+      {
+        <div class="alert alert-danger mt-2">@TransferError</div>
+      }
+      @if (!string.IsNullOrEmpty(TransferSuccess))
+      {
+        <div class="alert alert-success mt-2">Transfer completed successfully. Reference: <strong>@TransferRef</strong></div>
+      }
+      <EditForm Model="transfer" OnValidSubmit="HandleTransfer">
+        <div class="input-row-2">
+          <div class="form-group">
+            <label class="form-label">Debit Account ID</label>
+            <input class="form-control" type="number" @bind="transfer.DebitAccountId" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Credit Account ID</label>
+            <input class="form-control" type="number" @bind="transfer.CreditAccountId" />
+          </div>
+        </div>
+        <div class="input-row-2">
+          <div class="form-group">
+            <label class="form-label">Amount</label>
+            <input class="form-control" type="number" step="0.0001" @bind="transfer.Amount" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Currency Code</label>
+            <input class="form-control" @bind="transfer.CurrencyCode" />
+          </div>
+        </div>
+        <div class="form-group mt-2">
+          <label class="form-label">Description / Narration</label>
+          <input class="form-control" @bind="transfer.Description" placeholder="e.g. P2P payment" />
+        </div>
+        <div class="form-group mt-2">
+          <label class="form-label">Idempotency-Key (prevents double-charge on retry)</label>
+          <input class="form-control" @bind="transfer.IdempotencyKey" placeholder="auto-generated if empty" />
+          <small class="text-muted">Send the same key on retry to receive the cached receipt.</small>
+        </div>
+        <button type="submit" class="btn btn-primary btn-full mt-2">Execute Transfer</button>
+      </EditForm>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="card-title">How it works</span></div>
+      <ul class="text-muted" style="font-size: 0.88rem; line-height: 1.7; padding-left: 1.2rem;">
+        <li><strong>Double-entry:</strong> Every transfer creates a JournalHeader with 2 balanced JournalLines (SUM Debits = SUM Credits).</li>
+        <li><strong>Idempotency:</strong> The Idempotency-Key header caches the receipt; duplicate retries return the same reference instead of double-charging.</li>
+        <li><strong>Deadlock prevention:</strong> Accounts are locked in deterministic order (smaller AccountId first) with UPDLOCK + HOLDLOCK under SERIALIZABLE isolation.</li>
+        <li><strong>Available balance:</strong> Ledger − Hold is enforced via SQL CHECK constraints.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+@code {
+  private TransferModel transfer = new();
+  private string TransferError = "";
+  private string TransferSuccess = "";
+  private string TransferRef = "";
+
+  private class TransferModel
+  {
+    public int DebitAccountId { get; set; }
+    public int CreditAccountId { get; set; }
+    public decimal Amount { get; set; }
+    public string CurrencyCode { get; set; } = "INR";
+    public string Description { get; set; } = "Transfer";
+    public string IdempotencyKey { get; set; } = Guid.NewGuid().ToString("N");
+  }
+
+  private async Task HandleTransfer()
+  {
+    TransferError = ""; TransferSuccess = ""; TransferRef = "";
+    try
+    {
+      var result = await TransferService.TransferAsync(
+        transfer.IdempotencyKey, transfer.DebitAccountId, transfer.CreditAccountId,
+        transfer.Amount, transfer.CurrencyCode, transfer.Description);
+      if (result != null && result.Success)
+      {
+        TransferSuccess = "ok";
+        TransferRef = result.ReferenceNumber ?? "—";
+        transfer.IdempotencyKey = Guid.NewGuid().ToString("N"); // new key for next transfer
+      }
+      else
+      {
+        TransferError = result?.ErrorMessage ?? "Transfer was rejected.";
+      }
+    }
+    catch (Exception ex) { TransferError = ex.Message; }
+  }
+}

@@ -1,0 +1,113 @@
+# ============================================================================
+# VaultLedger - .gitignore
+# Prepared for GitHub + AWS deployment
+# ============================================================================
+
+# ------------------------------------------------------------
+# Operating System
+# ------------------------------------------------------------
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# ------------------------------------------------------------
+# Visual Studio / .NET
+# ------------------------------------------------------------
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.csproj.user
+*.Cache
+bin/
+obj/
+publish/
+*.dll
+*.exe
+*.app
+*.nupkg
+*.snk
+*.cache
+[Rr]elease/
+[Dd]ebug/
+[Dd]ebugPublic/
+[Ii]nt[Ee]nt[Ss]
+[Bb]uild[Ll]og.*
+*.[Cc]ache
+*.ilk
+*.meta
+*.obj
+*.pch
+*.pdb
+*.pgc
+*.pgd
+*.rsp
+*.sbr
+*.tlb
+*.tli
+*.tlh
+*.tmp
+*.tmp_proj
+*.log
+*.vspscc
+*.vssscc
+Build.log
+
+# ASP.NET Core
+appsettings.Development.json
+appsettings.*.local.json
+!appsettings.example.json
+
+# Entity Framework migrations snapshot (generated)
+**/Migrations/*ModelSnapshot.cs
+
+# ------------------------------------------------------------
+# Node.js / React / Vite
+# ------------------------------------------------------------
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+dist/
+build/
+*.local
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+.vite/
+.vite-temp/
+.tmp/
+
+# ------------------------------------------------------------
+# IDE / Editors
+# ------------------------------------------------------------
+.idea/
+.vscode/
+*.code-workspace
+*.swp
+*.swo
+*~
+
+# ------------------------------------------------------------
+# Logs (runtime)
+# ------------------------------------------------------------
+logs/
+*.log
+api.log
+ui.log
+*.log.*
+
+# ------------------------------------------------------------
+# Misc
+# ------------------------------------------------------------
+change_report_*.txt
+*.tmp
+temp/
+_tmp/
+__pycache__/
+*.pyc

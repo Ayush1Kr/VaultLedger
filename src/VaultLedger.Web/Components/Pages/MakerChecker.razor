@@ -1,0 +1,129 @@
+@page "/maker-checker"
+@inject VaultLedger.Web.Components.Services.MakerCheckerService McService
+
+@rendermode InteractiveServer
+
+<PageTitle>Maker-Checker</PageTitle>
+
+<div class="container">
+  <h2 class="page-title">Maker-Checker (Dual Control)</h2>
+  <div class="card">
+    <div class="card-header"><span class="card-title">Dual Control Workflow</span></div>
+    <p class="text-muted" style="font-size: 0.88rem; line-height: 1.6;">
+      High-value transfers, manual ledger adjustments, or account unfreezes require one staff member to <strong>Initiate (Maker)</strong> and a second supervisor to <strong>Approve (Checker)</strong>. The maker cannot approve their own request.
+    </p>
+  </div>
+
+  <div class="card mt-2">
+    <div class="card-header"><span class="card-title">Pending Requests</span></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Reference</th><th>Type</th><th>Maker</th><th>Status</th><th>Created</th><th>Checker Actions</th></tr>
+        </thead>
+        <tbody>
+          @foreach (var r in Requests)
+          {
+            <tr>
+              <td><strong>@r.ReferenceNumber</strong></td>
+              <td>@r.RequestType</td>
+              <td>#@r.MakerId</td>
+              <td><span class="badge @StatusBadge(r.Status)">@r.Status</span></td>
+              <td>@r.CreatedAt.ToString("yyyy-MM-dd HH:mm")</td>
+              <td>
+                @if (r.Status == "Pending")
+                {
+                  <button class="btn btn-sm btn-success" @onclick="@(() => Approve(r.Id))">Approve</button>
+                  <button class="btn btn-sm btn-danger" @onclick="@(() => Reject(r.Id))">Reject</button>
+                }
+                else
+                {
+                  <span class="text-muted">@r.DecidedAt?.ToString("HH:mm") ?? "—"</span>
+                }
+              </td>
+            </tr>
+          }
+          @if (Requests.Count == 0)
+          {
+            <tr><td colspan="6" class="text-muted text-center">No pending requests.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <div class="mt-2">
+      <label class="form-label">Checker ID (your staff id)</label>
+      <input class="form-control" @bind="checkerId" placeholder="e.g. 2" />
+      <label class="form-label mt-2">Remarks</label>
+      <input class="form-control" @bind="remarks" />
+      <div class="mt-2 flex gap-2">
+        <button class="btn btn-primary btn-full" @onclick="ApproveSelected">Approve Selected</button>
+        <button class="btn btn-danger btn-full" @onclick="RejectSelected">Reject Selected</button>
+      </div>
+    </div>
+    @if (!string.IsNullOrEmpty(McResult))
+    {
+      <div class="alert @(McSuccess ? "alert-success" : "alert-danger") mt-2">@McResult</div>
+    }
+  </div>
+</div>
+
+@code {
+  private List<MakerCheckerDto> Requests = new();
+  private int checkerId;
+  private string remarks = "";
+  private string McResult = "";
+  private bool McSuccess;
+  private int? selectedId;
+
+  protected override async Task OnInitializedAsync()
+  {
+    await Load();
+  }
+
+  private async Task Load()
+  {
+    try { Requests = await McService.GetRequestsAsync() ?? new(); }
+    catch { Requests = new(); }
+  }
+
+  private string StatusBadge(string s) => s switch
+  {
+    "Pending" => "badge-warning",
+    "Approved" => "badge-success",
+    "Rejected" => "badge-danger",
+    _ => "badge-dark"
+  };
+
+  private void Select(int id) => selectedId = id;
+
+  private void Approve(int id) => Decide(id, "Approved");
+  private void Reject(int id) => Decide(id, "Rejected");
+
+  private async Task ApproveSelected()
+  {
+    if (!selectedId.HasValue) { McResult = "Select a request first."; McSuccess = false; return; }
+    await Decide(selectedId.Value, "Approved");
+  }
+
+  private async Task RejectSelected()
+  {
+    if (!selectedId.HasValue) { McResult = "Select a request first."; McSuccess = false; return; }
+    await Decide(selectedId.Value, "Rejected");
+  }
+
+  private async Task Decide(int id, string decision)
+  {
+    McResult = ""; McSuccess = false;
+    try
+    {
+      var ok = decision == "Approved"
+        ? await McService.ApproveAsync(id, checkerId, remarks)
+        : await McService.RejectAsync(id, checkerId, remarks);
+      McSuccess = ok;
+      McResult = ok ? $"{decision} successful." : $"{decision} failed.";
+      if (ok) await Load();
+    }
+    catch (Exception ex) { McResult = ex.Message; McSuccess = false; }
+  }
+}

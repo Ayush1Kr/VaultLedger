@@ -1,0 +1,107 @@
+@page "/eod"
+@inject VaultLedger.Web.Components.Services.EodService EodService
+@inject NavigationManager NavManager
+
+@rendermode InteractiveServer
+
+<PageTitle>EOD & Reconciliation</PageTitle>
+
+<div class="container">
+  <h2 class="page-title">End-of-Day Batch & Reconciliation</h2>
+
+  <div class="grid grid-cols-3">
+    <div class="card">
+      <div class="card-header"><span class="card-title">Trial Balance Verification</span></div>
+      <p class="text-muted" style="font-size: 0.85rem;">Night job verifying total Debits = total Credits to the exact paisa/cent.</p>
+      <div class="input-row-2 mt-2">
+        <div class="form-group">
+          <label class="form-label">For Date</label>
+          <input class="form-control" type="date" @bind="tbDate" />
+        </div>
+        <div class="form-group">
+          <button class="btn btn-primary btn-full" @onclick="RunTrialBalance">Run Trial Balance</button>
+        </div>
+      </div>
+      @if (TbResult != null)
+      {
+        <div class="alert @(TbResult.Balanced ? "alert-success" : "alert-danger") mt-2">
+          <strong>@(TbResult.Balanced ? "BALANCED" : "OUT OF BALANCE")</strong><br />
+          Debits: @TbResult.TotalDebits.ToString("N2") | Credits: @TbResult.TotalCredits.ToString("N2")<br />
+          Difference: @TbResult.Difference.ToString("N4") | Journals: @TbResult.JournalCount
+        </div>
+      }
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="card-title">External Settlement Reconciliation</span></div>
+      <p class="text-muted" style="font-size: 0.85rem;">Upload mock CSV/JSON bank settlement file; matches external reference IDs against internal ledger and flags mismatches into Suspense GL.</p>
+      <div class="mt-2">
+        <input class="form-control" type="file" @ref="fileInput" />
+        <button class="btn btn-outline mt-2" @onclick="Reconcile">Reconcile (Demo)</button>
+      </div>
+      @if (!string.IsNullOrEmpty(RecResult))
+      {
+        <div class="alert @(RecSuccess ? "alert-success" : "alert-warning") mt-2">@RecResult</div>
+      }
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="card-title">Account Statements</span></div>
+      <p class="text-muted" style="font-size: 0.85rem;">Monthly PDF/CSV bank statements with opening balance, itemized debits/credits, running balance, closing balance.</p>
+      <div class="mt-2">
+        <button class="btn btn-outline btn-full" @onclick="GoStatements">Generate Statement</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card mt-2">
+    <div class="card-header"><span class="card-title">EOD Job Controls</span></div>
+    <div class="mt-2 flex gap-2">
+      <button class="btn btn-outline" @onclick="PostFees">Post Monthly Fees</button>
+      <button class="btn btn-outline" @onclick="AccrueDaily">Accrue Daily Interest</button>
+      <button class="btn btn-outline" @onclick="PostInterest">Post Accrued Interest</button>
+    </div>
+  </div>
+</div>
+
+@code {
+  private DateTime tbDate = DateTime.UtcNow.Date;
+  private TrialBalanceResult? TbResult;
+  private string RecResult = "";
+  private bool RecSuccess;
+  private ElementReference fileInput;
+
+  private async Task RunTrialBalance()
+  {
+    TbResult = await EodService.TrialBalanceAsync(tbDate);
+  }
+
+  private async Task Reconcile()
+  {
+    RecResult = "Reconciliation would parse the uploaded settlement file and flag Missing/Duplicate/AmountMismatch records into Suspense GL.";
+    RecSuccess = true;
+  }
+
+  private async Task PostFees()
+  {
+    var ok = await EodService.PostFeesAsync();
+    RecResult = ok ? "Monthly fees posted." : "Fee posting failed.";
+    RecSuccess = ok;
+  }
+
+  private async Task AccrueDaily()
+  {
+    var ok = await EodService.AccrueDailyAsync(tbDate);
+    RecResult = ok ? "Daily interest accrued." : "Accrual failed.";
+    RecSuccess = ok;
+  }
+
+  private async Task PostInterest()
+  {
+    var ok = await EodService.PostInterestAsync();
+    RecResult = ok ? "Accrued interest posted." : "Posting failed.";
+    RecSuccess = ok;
+  }
+
+  private void GoStatements() => NavManager.NavigateTo("/statements");
+}

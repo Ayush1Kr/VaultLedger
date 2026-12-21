@@ -1,0 +1,72 @@
+@page "/fraud"
+@inject VaultLedger.Web.Components.Services.FraudService FraudService
+
+@rendermode InteractiveServer
+
+<PageTitle>Fraud & Risk</PageTitle>
+
+<div class="container">
+  <h2 class="page-title">Real-Time Fraud & Risk Rules</h2>
+
+  <div class="card">
+    <div class="card-header"><span class="card-title">Rule Engine</span></div>
+    <p class="text-muted" style="font-size: 0.88rem; line-height: 1.6;">
+      Pre-transaction rule evaluation on every transfer: <strong>Velocity</strong> (max tx/min-hour via Redis counters), <strong>Amount Anomaly</strong> (&gt;3× 30-day average), <strong>Blacklist / Geo-Device</strong> checks. Automated actions: Allow, Challenge (OTP/2FA), Hold for Manual Review, or Block &amp; Freeze.
+    </p>
+  </div>
+
+  <div class="card mt-2">
+    <div class="card-header"><span class="card-title">Fraud Alerts</span></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Alert Code</th><th>Customer</th><th>Account</th><th>Triggered Rule</th><th>Action Taken</th><th>Details</th><th>Status</th><th>Created</th></tr>
+        </thead>
+        <tbody>
+          @foreach (var a in Alerts)
+          {
+            <tr>
+              <td><strong>@a.AlertCode</strong></td>
+              <td>@a.CustomerCode</td>
+              <td>@a.AccountId?.ToString() ?? "—"</td>
+              <td>@a.RuleCode</td>
+              <td><span class="badge @ActionBadge(a.ActionTaken)">@a.ActionTaken</span></td>
+              <td class="text-muted" style="font-size:0.8rem;">@a.DetailsJson</td>
+              <td>@a.Status</td>
+              <td>@a.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss")</td>
+            </tr>
+          }
+          @if (Alerts.Count == 0)
+          {
+            <tr><td colspan="8" class="text-muted text-center">No fraud alerts.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+@code {
+  private List<FraudAlertDto> Alerts = new();
+  private bool IsLoading = true;
+
+  protected override async Task OnInitializedAsync()
+  {
+    await Load();
+    IsLoading = false;
+  }
+
+  private async Task Load()
+  {
+    try { Alerts = await FraudService.GetAlertsAsync() ?? new(); }
+    catch { Alerts = new(); }
+  }
+
+  private string ActionBadge(string action) => action switch
+  {
+    "BlockAndFreeze" => "badge-danger",
+    "HoldForReview" => "badge-warning",
+    "Challenge" => "badge-info",
+    _ => "badge-dark"
+  };
+}

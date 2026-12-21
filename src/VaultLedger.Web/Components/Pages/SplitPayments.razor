@@ -1,0 +1,45 @@
+@page "/split-payments"
+@rendermode InteractiveServer
+
+<PageTitle>Split Payments</PageTitle>
+
+<div class="container">
+  <h2 class="page-title">Split Payments</h2>
+  <div class="card">
+    <div class="card-header"><span class="card-title">Concept: Split Payment</span></div>
+    <p class="text-muted" style="font-size: 0.88rem; line-height: 1.6;">
+      A single buyer debit is split automatically across multiple vendor accounts plus a platform commission GL account in one atomic double-entry transaction. The journal is balanced: buyer debited = sum of vendor credits + platform commission credit.
+    </p>
+    <div class="mt-2">
+      <button class="btn btn-outline" @onclick="ToggleDemo">Show Example Journal Structure</button>
+    </div>
+    @if (ShowDemo)
+    {
+      <div class="mt-2 table-wrap">
+        <table>
+          <thead><tr><th>Account</th><th>Entry</th><th>Amount</th></tr></thead>
+          <tbody>
+            <tr><td>Buyer Account</td><td>Debit</td><td>$100.00</td></tr>
+            <tr><td>Vendor A</td><td>Credit</td><td>$40.00</td></tr>
+            <tr><td>Vendor B</td><td>Credit</td><td>$35.00</td></tr>
+            <tr><td>Vendor C</td><td>Credit</td><td>$20.00</td></tr>
+            <tr><td>Platform Commission GL</td><td>Credit</td><td>$5.00</td></tr>
+          </tbody>
+        </table>
+        <p class="text-muted mt-1"><strong>Total Debits = $100.00</strong> | <strong>Total Credits = $100.00</strong> — Balanced.</p>
+      </div>
+    }
+  </div>
+
+  <div class="card mt-2">
+    <div class="card-header"><span class="card-title">API Integration</span></div>
+    <p class="text-muted" style="font-size: 0.88rem;">
+      POST to the transfer endpoint with multiple credit JournalLines (vendors + platform commission GL) sharing one JournalHeader. Use the <strong>Transfers</strong> page to execute; split logic is assembled server-side as a single atomic journal.
+    </p>
+  </div>
+</div>
+
+@code {
+  private bool ShowDemo;
+  private void ToggleDemo() => ShowDemo = !ShowDemo;
+}

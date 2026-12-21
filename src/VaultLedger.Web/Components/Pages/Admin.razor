@@ -1,0 +1,81 @@
+@page "/admin"
+@rendermode InteractiveServer
+
+<PageTitle>Admin</PageTitle>
+
+<div class="container">
+  <h2 class="page-title">System Administration</h2>
+
+  <div class="grid grid-cols-3">
+    <div class="card">
+      <div class="card-header"><span class="card-title">Configure Interest Rates</span></div>
+      <p class="text-muted" style="font-size: 0.85rem;">Set savings interest rate used by the nightly accrual job (Principal × Rate / 365).</p>
+      <div class="mt-2">
+        <label class="form-label">Savings Rate (p.a.)</label>
+        <input class="form-control" @bind="savingsRate" placeholder="0.04" />
+        <button class="btn btn-outline mt-2 btn-full" @onclick="SaveRate">Save Rate</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="card-title">Configure Fee Rules</span></div>
+      <p class="text-muted" style="font-size: 0.85rem;">Monthly maintenance fees, low-balance penalties, transaction fee tiers.</p>
+      <div class="mt-2">
+        <label class="form-label">Fee Rule Code</label>
+        <input class="form-control" @bind="feeCode" placeholder="MAINT-FEE" />
+      </div>
+      <div class="mt-2">
+        <label class="form-label">Amount</label>
+        <input class="form-control" type="number" step="0.01" @bind="feeAmount" />
+      </div>
+      <button class="btn btn-outline mt-2 btn-full" @onclick="SaveFee">Save Fee Rule</button>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="card-title">Chart of Accounts (GL)</span></div>
+      <p class="text-muted" style="font-size: 0.85rem;">System-level internal accounts in the closed-loop accounting tree.</p>
+      <div class="mt-2 table-wrap">
+        <table>
+          <thead><tr><th>Code</th><th>Name</th><th>Type</th></tr></thead>
+          <tbody>
+            <tr><td>GL-1001</td><td>Cash Vault GL</td><td>Control</td></tr>
+            <tr><td>GL-2001</td><td>Fee Income GL</td><td>Control</td></tr>
+            <tr><td>GL-3001</td><td>Interest Expense GL</td><td>Control</td></tr>
+            <tr><td>GL-4001</td><td>Suspense GL</td><td>Control</td></tr>
+            <tr><td>GL-5001</td><td>FX Clearing GL</td><td>Control</td></tr>
+            <tr><td>GL-6001</td><td>Platform Commission GL</td><td>Control</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card mt-2">
+    <div class="card-header"><span class="card-title">Roles & RBAC</span></div>
+    <table class="table-wrap" style="width:100%; border:none;">
+      <thead><tr><th>Role</th><th>Permissions</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Customer</strong></td><td class="text-muted">View own accounts, initiate transfers, download statements</td></tr>
+        <tr><td><strong>Teller / Operations</strong></td><td class="text-muted">Approve KYC, release holds, resolve reconciliation exceptions</td></tr>
+        <tr><td><strong>Compliance / Auditor</strong></td><td class="text-muted">Read-only access to all ledgers, fraud alerts, audit logs</td></tr>
+        <tr><td><strong>SuperAdmin</strong></td><td class="text-muted">Configure interest rates, fee rules, and GL accounts</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+@code {
+  private string savingsRate = "0.04";
+  private string feeCode = "";
+  private decimal feeAmount;
+
+  private async Task SaveRate()
+  {
+    // Would call SuperAdmin config endpoint
+  }
+
+  private async Task SaveFee()
+  {
+    // Would call SuperAdmin config endpoint
+  }
+}

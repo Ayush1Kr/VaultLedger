@@ -1,0 +1,23 @@
+﻿@using VaultLedger.Web.Components
+@using VaultLedger.Web.Components.Layout
+@using VaultLedger.Web.Components.Services
+
+<Router AppAssembly="typeof(Program).Assembly">
+  <Found Context="routeData">
+    <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
+  </Found>
+  <NotFound>
+    <PageTitle>Not Found</PageTitle>
+    <MainLayout>
+      <div class="container">
+        <div class="card">
+          <div class="card-header"><span class="card-title">Page Not Found</span></div>
+          <div class="text-center py-4">
+            <p class="text-muted">The page you requested does not exist.</p>
+            <a href="dashboard" class="btn btn-primary">Go to Dashboard</a>
+          </div>
+        </div>
+      </div>
+    </MainLayout>
+  </NotFound>
+</Router>
