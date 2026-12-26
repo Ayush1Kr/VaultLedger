@@ -1,8 +1,9 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
@@ -10,6 +11,8 @@ using Microsoft.OpenApi.Models;
 using Serilog;
 using Scalar.AspNetCore;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using VaultLedger.Infrastructure;
 using VaultLedger.Infrastructure.Data;
 using VaultLedger.Infrastructure.Services;
@@ -39,6 +42,24 @@ try
         .WriteTo.File("logs/vaultledger-.log", rollingInterval: Serilog.RollingInterval.Day));
 
     builder.Services.AddInfrastructure(builder.Configuration);
+
+    // CORS Configuration - Allow frontend development origin
+    builder.Services.AddCors(options =>
+    {
+        options.AddPolicy("VaultLedgerCors", policy =>
+        {
+            policy.WithOrigins(
+                    "http://localhost:3000",
+                    "http://127.0.0.1:3000",
+                    "http://localhost:3001",
+                    "http://127.0.0.1:3001",
+                    "https://localhost:3000"
+                )
+                .AllowAnyMethod()
+                .AllowAnyHeader()
+                .AllowCredentials();
+        });
+    });
 
     // JWT Authentication
     var jwtSettings = builder.Configuration.GetSection("Jwt");
@@ -74,9 +95,15 @@ try
     // Custom services
     builder.Services.AddScoped<IAuthService, AuthService>();
     builder.Services.AddScoped<IEmailService, EmailService>();
+builder.Services.AddScoped<IOtpService, OtpService>();
+builder.Services.AddScoped<ISmsService, SmsService>();
 
     // Controllers
-    builder.Services.AddControllers();
+    builder.Services.AddControllers()
+        .AddJsonOptions(options =>
+        {
+            options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: true));
+        });
 
     // Swagger / OpenAPI
     builder.Services.AddEndpointsApiExplorer();
@@ -115,8 +142,11 @@ try
         // Scalar UI: app.MapScalarApiOptions();  (enable after Scalar package version fix)
     }
 
+    app.UseRouting();
+    app.UseCors("VaultLedgerCors");
     app.UseSerilogRequestLogging();
     app.UseHttpsRedirection();
+    app.UseAuthentication();
     app.UseAuthorization();
     app.MapControllers();
 
