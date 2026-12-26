@@ -56,9 +56,14 @@ publish/
 Build.log
 
 # ASP.NET Core
+# NOTE: Real credentials in appsettings.json are excluded via base exclusion below
+# Production must override via environment variables (VaultLedger__Jwt__Key, connection strings)
 appsettings.Development.json
 appsettings.*.local.json
 !appsettings.example.json
+# Real appsettings.json with real credentials - must not be pushed to GitHub
+# This is intentionally excluded; see .github/workflows for CI setup
+src/VaultLedger.API/appsettings.json
 Properties/launchSettings.json
 
 # Entity Framework migrations snapshot (generated)
