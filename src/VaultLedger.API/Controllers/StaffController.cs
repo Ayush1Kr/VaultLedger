@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json.Serialization;
 using VaultLedger.Core;
 using VaultLedger.Infrastructure.Data;
 
@@ -28,10 +29,16 @@ public class StaffController : ControllerBase
         var role = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
 
         if (role != "SuperAdmin" && role != "Admin")
-            return Forbid("Insufficient permissions");
+            return StatusCode(403, new { error = "Insufficient permissions", code = "FORBIDDEN" });
 
-        var staff = await _db.StaffUsers
-            .Where(s => s.CreatedById == userId || s.Id == userId)
+        var staffQuery = _db.StaffUsers.AsQueryable();
+
+        if (role != "SuperAdmin")
+        {
+            staffQuery = staffQuery.Where(s => s.CreatedById == userId || s.Id == userId);
+        }
+
+        var staff = await staffQuery
             .Select(s => new StaffDto
             {
                 Id = s.Id,
@@ -65,7 +72,7 @@ public class StaffController : ControllerBase
         if (staff == null) return NotFound(new { error = "Staff not found" });
 
         if (role != "SuperAdmin" && staff.CreatedById != userId)
-            return Forbid("Insufficient permissions");
+            return StatusCode(403, new { error = "Insufficient permissions", code = "FORBIDDEN" });
 
         return Ok(new StaffDto
         {
@@ -94,7 +101,7 @@ public class StaffController : ControllerBase
         var role = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value;
 
         if (role != "SuperAdmin" && role != "Admin")
-            return Forbid("Insufficient permissions - only SuperAdmin or Admin can create staff");
+            return StatusCode(403, new { error = "Insufficient permissions - only SuperAdmin or Admin can create staff", code = "FORBIDDEN" });
 
         // Check if username or email already exists
         if (await _db.StaffUsers.AnyAsync(s => s.Username == dto.Username, ct))
@@ -103,8 +110,17 @@ public class StaffController : ControllerBase
         if (await _db.StaffUsers.AnyAsync(s => s.Email == dto.Email, ct))
             return BadRequest(new { error = "Email already exists" });
 
+        // Parse role string to StaffRole enum
+        StaffRole staffRole = StaffRole.Support; // default
+        if (!string.IsNullOrWhiteSpace(dto.Role))
+        {
+            if (!Enum.TryParse<StaffRole>(dto.Role, true, out var parsedRole))
+                throw new ArgumentException($"Invalid role: {dto.Role}");
+            staffRole = parsedRole;
+        }
+
         // Validate permissions
-        var permissions = ValidatePermissions(dto.Role, dto.CustomPermissions);
+        var permissions = ValidatePermissions(staffRole, dto.CustomPermissions);
 
         var staff = new StaffUser
         {
@@ -113,8 +129,8 @@ public class StaffController : ControllerBase
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password, BCrypt.Net.BCrypt.GenerateSalt(12)),
             FirstName = dto.FirstName,
             LastName = dto.LastName,
-            Role = dto.Role,
-            CustomPermissions = dto.Role == StaffRole.Custom ? dto.CustomPermissions : null,
+            Role = staffRole,
+            CustomPermissions = staffRole == StaffRole.Custom ? dto.CustomPermissions : null,
             IsActive = true,
             EmailVerified = true,
             CreatedById = userId,
@@ -147,7 +163,7 @@ public class StaffController : ControllerBase
         if (staff == null) return NotFound(new { error = "Staff not found" });
 
         if (role != "SuperAdmin" && staff.CreatedById != userId)
-            return Forbid("Insufficient permissions");
+            return StatusCode(403, new { error = "Insufficient permissions", code = "FORBIDDEN" });
 
         // Update fields
         if (!string.IsNullOrWhiteSpace(dto.FirstName))
@@ -160,13 +176,21 @@ public class StaffController : ControllerBase
                 return BadRequest(new { error = "Email already exists" });
             staff.Email = dto.Email;
         }
-        if (dto.Role.HasValue)
+        if (!string.IsNullOrWhiteSpace(dto.Role))
         {
-            staff.Role = dto.Role.Value;
-            staff.CustomPermissions = dto.Role == StaffRole.Custom ? dto.CustomPermissions : null;
+            StaffRole parsedRole;
+            if (!Enum.TryParse<StaffRole>(dto.Role, true, out parsedRole))
+                throw new ArgumentException($"Invalid role: {dto.Role}");
+            staff.Role = parsedRole;
+            staff.CustomPermissions = staff.Role == StaffRole.Custom ? dto.CustomPermissions : null;
         }
         if (dto.IsActive.HasValue)
             staff.IsActive = dto.IsActive.Value;
+
+        if (!string.IsNullOrWhiteSpace(dto.Password))
+        {
+            staff.PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password, BCrypt.Net.BCrypt.GenerateSalt(12));
+        }
 
         staff.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
@@ -193,7 +217,7 @@ public class StaffController : ControllerBase
         if (staff == null) return NotFound(new { error = "Staff not found" });
 
         if (role != "SuperAdmin" && staff.CreatedById != userId)
-            return Forbid("Insufficient permissions");
+            return StatusCode(403, new { error = "Insufficient permissions", code = "FORBIDDEN" });
 
         if (staff.Id == userId)
             return BadRequest(new { error = "Cannot delete yourself" });
@@ -229,7 +253,7 @@ public class StaffController : ControllerBase
         }));
     }
 
-    private List<string> GetEffectivePermissions(StaffUser staff)
+    private static List<string> GetEffectivePermissions(StaffUser staff)
     {
         if (staff.Role == StaffRole.SuperAdmin)
             return StaffPermissions.AllPermissions.ToList();
@@ -305,8 +329,12 @@ public class StaffController : ControllerBase
         return "Other";
     }
 
-    private string ValidatePermissions(StaffRole role, string? customPermissions)
+    private string ValidatePermissions(StaffRole? role, string? customPermissions)
     {
+        // Role is optional - if null, no predefined permissions are assigned
+        if (role == null)
+            return string.Empty;
+
         if (role == StaffRole.Custom && string.IsNullOrWhiteSpace(customPermissions))
             throw new ArgumentException("Custom permissions are required for custom role");
 
@@ -323,7 +351,7 @@ public record CreateStaffDto(
     string Password,
     string FirstName,
     string LastName,
-    StaffRole Role,
+    string? Role = null,
     string? CustomPermissions = null
 );
 
@@ -331,8 +359,9 @@ public record UpdateStaffDto(
     string? FirstName = null,
     string? LastName = null,
     string? Email = null,
-    StaffRole? Role = null,
+    string? Role = null,
     string? CustomPermissions = null,
+    string? Password = null,
     bool? IsActive = null
 );
 

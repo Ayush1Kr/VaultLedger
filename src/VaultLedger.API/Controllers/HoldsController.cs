@@ -2,8 +2,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using VaultLedger.Core;
-using VaultLedger.Core;
-using VaultLedger.Core;
 using VaultLedger.Infrastructure.Data;
 
 namespace VaultLedger.API.Controllers;
@@ -77,7 +75,8 @@ public class HoldsController : ControllerBase
                     return Forbid();
             }
 
-            var result = await _hold.PlaceHoldAsync(dto.AccountId, dto.Amount, dto.CurrencyCode, dto.Purpose, dto.AuthReference, dto.CreatedBy ?? "api", ct);
+            var createdBy = userId?.ToString() ?? dto.CreatedBy ?? "api";
+            var result = await _hold.PlaceHoldAsync(dto.AccountId, dto.Amount, dto.CurrencyCode, dto.Purpose, dto.AuthReference, createdBy, ct);
             if (!result.Success) return BadRequest(new { error = result.ErrorMessage, code = "HOLD_FAILED" });
             return Ok(new { success = true, holdId = result.HoldId });
         }
@@ -91,7 +90,15 @@ public class HoldsController : ControllerBase
     [HttpPost("{holdId:int}/capture")]
     public async Task<IActionResult> Capture(int holdId, [FromBody] CaptureHoldDto dto, CancellationToken ct = default)
     {
-        var result = await _hold.CaptureHoldAsync(holdId, dto.JournalRef, dto.DecidedBy ?? "api", ct);
+        var hold = await _db.Holds.Include(h => h.Account).FirstOrDefaultAsync(h => h.Id == holdId, ct);
+        if (hold == null) return NotFound(new { error = "Hold not found", code = "HOLD_NOT_FOUND" });
+
+        var userId = CurrentUserHelper.GetUserId(User);
+        if (CurrentUserHelper.IsCustomer(User) && hold.Account.CustomerId != userId)
+            return Forbid();
+
+        var decidedBy = userId?.ToString() ?? dto.DecidedBy ?? "api";
+        var result = await _hold.CaptureHoldAsync(holdId, dto.JournalRef, decidedBy, ct);
         if (!result.Success) return BadRequest(new { error = result.ErrorMessage, code = "CAPTURE_FAILED" });
         return Ok(new { success = true, holdId = result.HoldId });
     }
@@ -99,7 +106,15 @@ public class HoldsController : ControllerBase
     [HttpPost("{holdId:int}/release")]
     public async Task<IActionResult> Release(int holdId, [FromBody] ReleaseHoldDto dto, CancellationToken ct = default)
     {
-        var result = await _hold.ReleaseHoldAsync(holdId, dto.DecidedBy ?? "api", ct);
+        var hold = await _db.Holds.Include(h => h.Account).FirstOrDefaultAsync(h => h.Id == holdId, ct);
+        if (hold == null) return NotFound(new { error = "Hold not found", code = "HOLD_NOT_FOUND" });
+
+        var userId = CurrentUserHelper.GetUserId(User);
+        if (CurrentUserHelper.IsCustomer(User) && hold.Account.CustomerId != userId)
+            return Forbid();
+
+        var decidedBy = userId?.ToString() ?? dto.DecidedBy ?? "api";
+        var result = await _hold.ReleaseHoldAsync(holdId, decidedBy, ct);
         if (!result.Success) return BadRequest(new { error = result.ErrorMessage, code = "RELEASE_FAILED" });
         return Ok(new { success = true, holdId = result.HoldId });
     }

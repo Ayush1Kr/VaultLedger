@@ -48,4 +48,31 @@ public class FraudController : ControllerBase
 
         return Ok(alerts);
     }
+
+    [HttpPost("alerts/{id:int}/resolve")]
+    public async Task<IActionResult> ResolveAlert(int id, CancellationToken ct = default)
+        => await SetAlertStatus(id, "Resolved", ct);
+
+    [HttpPost("alerts/{id:int}/dismiss")]
+    public async Task<IActionResult> DismissAlert(int id, CancellationToken ct = default)
+        => await SetAlertStatus(id, "Dismissed", ct);
+
+    private async Task<IActionResult> SetAlertStatus(int id, string status, CancellationToken ct)
+    {
+        if (!CurrentUserHelper.IsStaff(User))
+            return StatusCode(403, new { error = "Only staff can review fraud alerts", code = "FORBIDDEN" });
+
+        var alert = await _db.FraudAlerts.FindAsync(new object[] { id }, ct);
+        if (alert == null) return NotFound(new { error = "Fraud alert not found" });
+        if (!string.Equals(alert.Status, "Open", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { error = $"Alert is already {alert.Status}" });
+
+        alert.Status = status;
+        alert.ResolvedAt = DateTime.UtcNow;
+        alert.ResolvedBy = CurrentUserHelper.GetUserId(User)?.ToString() ?? "staff";
+        _db.FraudAlerts.Update(alert);
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new { success = true, id = alert.Id, status = alert.Status });
+    }
 }

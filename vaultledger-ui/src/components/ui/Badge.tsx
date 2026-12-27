@@ -38,8 +38,11 @@ export function Badge({ className, variant = 'default', size = 'md', children, .
   );
 }
 
-export function StatusBadge({ status }: { status: string }) {
-  const statusLower = status.toLowerCase();
+export function StatusBadge({ status }: { status: string | null | undefined }) {
+  if (status == null) {
+    return <Badge variant="outline" size="sm">Unknown</Badge>;
+  }
+  const statusLower = String(status).toLowerCase();
 
   if (statusLower === 'active' || statusLower === 'verified') {
     return <Badge variant="success" size="sm">Active</Badge>;
@@ -50,7 +53,7 @@ export function StatusBadge({ status }: { status: string }) {
   if (statusLower === 'pending' || statusLower === 'dormant') {
     return <Badge variant="warning" size="sm">Pending</Badge>;
   }
-  return <Badge variant="outline" size="sm">{status}</Badge>;
+  return <Badge variant="outline" size="sm">{String(status)}</Badge>;
 }
 
 export function ActionBadge({ action }: { action: string }) {

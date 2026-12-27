@@ -56,6 +56,24 @@ public class SplitPaymentsController : ControllerBase
         return Ok(payments);
     }
 
+    [HttpGet("commission-accounts")]
+    public async Task<IActionResult> GetCommissionAccounts(CancellationToken ct = default)
+    {
+        var accounts = await _db.Accounts
+            .Where(a => a.AccountType == AccountType.InternalGL && a.Status == AccountStatus.Active)
+            .OrderBy(a => a.AccountNumber)
+            .Select(a => new
+            {
+                a.Id,
+                a.AccountNumber,
+                AccountType = a.AccountType.ToString(),
+                Currency = a.LedgerBalanceCurrency,
+                Status = a.Status.ToString()
+            })
+            .ToListAsync(ct);
+        return Ok(accounts);
+    }
+
     [HttpPost]
     public async Task<IActionResult> Execute([FromBody] SplitPaymentRequestDto request, CancellationToken ct = default)
     {

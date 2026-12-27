@@ -6,6 +6,11 @@ public interface ITransferService
     /// Executes an atomic double-entry transfer between two accounts.
     /// </summary>
     Task<TransferResult> TransferAsync(TransferRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Posts a contra journal entry that reverses a previously posted two-line journal.
+    /// </summary>
+    Task<TransferResult> ReverseAsync(int journalId, string reason, string reversedBy, CancellationToken ct = default);
 }
 
 public record TransferRequest(

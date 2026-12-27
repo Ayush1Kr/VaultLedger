@@ -28,12 +28,16 @@ public class AuditController : ControllerBase
             .Take(500)
             .Select(a => new
             {
-                Time = a.ChangedAt.ToString("yyyy-MM-dd HH:mm:ss"),
-                Entity = a.EntityType,
+                a.Id,
+                a.EntityType,
                 a.EntityId,
                 a.Action,
+                a.PreviousHash,
+                a.CurrentHash,
+                a.PayloadJson,
                 a.ChangedBy,
-                Hash = a.CurrentHash
+                a.ChangedAt,
+                a.JournalHeaderId
             })
             .ToListAsync(ct);
 

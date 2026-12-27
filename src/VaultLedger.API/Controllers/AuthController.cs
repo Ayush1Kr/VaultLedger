@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using VaultLedger.Core;
 using VaultLedger.Infrastructure.Services;
 
 namespace VaultLedger.API.Controllers;
@@ -9,10 +10,12 @@ namespace VaultLedger.API.Controllers;
 public class AuthController : ControllerBase
 {
     private readonly IAuthService _auth;
+    private readonly IOtpService _otp;
 
-    public AuthController(IAuthService auth)
+    public AuthController(IAuthService auth, IOtpService otp)
     {
         _auth = auth;
+        _otp = otp;
     }
 
     [HttpPost("customer/login")]
@@ -31,7 +34,8 @@ public class AuthController : ControllerBase
                 id = result.UserId,
                 type = result.UserType,
                 fullName = result.FullName,
-                role = result.Role?.ToString()
+                role = result.Role?.ToString(),
+                permissions = result.Permissions ?? new List<string>()
             }
         });
     }
@@ -39,7 +43,7 @@ public class AuthController : ControllerBase
     [HttpPost("staff/login")]
     public async Task<IActionResult> LoginStaff([FromBody] LoginStaffDto dto, CancellationToken ct = default)
     {
-        var result = await _auth.LoginStaffAsync(dto.Username, dto.Password, ct);
+        var result = await _auth.LoginStaffAsync(dto.Email, dto.Password, ct);
         if (!result.Success)
             return Unauthorized(new { error = result.Error });
 
@@ -52,7 +56,37 @@ public class AuthController : ControllerBase
                 id = result.UserId,
                 type = result.UserType,
                 fullName = result.FullName,
-                role = result.Role?.ToString()
+                role = result.Role?.ToString(),
+                permissions = result.Permissions ?? new List<string>()
+            }
+        });
+    }
+
+    [HttpPost("request-otp")]
+    public async Task<IActionResult> RequestOtp([FromBody] OtpRequestDto dto, CancellationToken ct = default)
+    {
+        var result = await _otp.RequestOtpAsync(dto.EmailOrPhone, dto.Purpose, ct);
+        return Ok(new { success = result.Success, error = result.Error, maskedContact = result.MaskedContact });
+    }
+
+    [HttpPost("verify-otp")]
+    public async Task<IActionResult> VerifyOtp([FromBody] VerifyOtpDto dto, CancellationToken ct = default)
+    {
+        var result = await _auth.VerifyOtpAsync(dto.EmailOrPhone, dto.Code, dto.Purpose, ct);
+        if (!result.Success)
+            return Unauthorized(new { error = result.Error });
+
+        return Ok(new
+        {
+            accessToken = result.AccessToken,
+            refreshToken = result.RefreshToken,
+            user = new
+            {
+                id = result.UserId,
+                type = result.UserType,
+                fullName = result.FullName,
+                role = result.Role?.ToString(),
+                permissions = result.Permissions ?? new List<string>()
             }
         });
     }
@@ -87,7 +121,8 @@ public class AuthController : ControllerBase
                 id = result.UserId,
                 type = result.UserType,
                 fullName = result.FullName,
-                role = result.Role?.ToString()
+                role = result.Role?.ToString(),
+                permissions = result.Permissions ?? new List<string>()
             }
         });
     }
@@ -163,7 +198,8 @@ public class AuthController : ControllerBase
                 email = staff.Email,
                 fullName = staff.FullName,
                 role = staff.Role.ToString(),
-                type = "Staff"
+                type = "Staff",
+                permissions = GetEffectivePermissions(staff)
             });
         }
         else
@@ -179,15 +215,32 @@ public class AuthController : ControllerBase
                 email = customer.Email,
                 fullName = $"{customer.FirstName} {customer.LastName}",
                 kycStatus = customer.KYCStatus.ToString(),
-                type = "Customer"
+                type = "Customer",
+                permissions = new List<string> { "customers.view", "accounts.view", "transfers.view" }
             });
         }
+    }
+
+    private static List<string> GetEffectivePermissions(StaffUser staff)
+    {
+        if (staff.Role == StaffRole.SuperAdmin)
+            return StaffPermissions.AllPermissions.ToList();
+
+        if (staff.Role == StaffRole.Custom && !string.IsNullOrEmpty(staff.CustomPermissions))
+            return staff.CustomPermissions.Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
+
+        if (StaffPermissions.RolePermissions.TryGetValue(staff.Role, out var perms))
+            return perms.ToList();
+
+        return new List<string>();
     }
 }
 
 public record LoginCustomerDto(string Email, string Password);
-public record LoginStaffDto(string Username, string Password);
+public record LoginStaffDto(string Email, string Password);
 public record RefreshTokenDto(string RefreshToken);
 public record PasswordResetRequestDto(string Email);
 public record ResetPasswordDto(string Token, string NewPassword);
 public record ChangePasswordDto(string CurrentPassword, string NewPassword);
+public record OtpRequestDto(string EmailOrPhone, string Purpose);
+public record VerifyOtpDto(string EmailOrPhone, string Code, string Purpose);

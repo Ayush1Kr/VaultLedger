@@ -11,6 +11,7 @@ interface User {
   username?: string;
   customerCode?: string;
   kycStatus?: string;
+  permissions?: string[];
 }
 
 interface AuthState {
@@ -211,6 +212,11 @@ export function useAuth() {
     }
   }, []);
 
+  const hasPermission = useCallback((permission: string) => {
+    if (!state.user?.permissions) return false;
+    return state.user.permissions.includes(permission);
+  }, [state.user?.permissions]);
+
   const getCurrentCustomer = useCallback(async () => {
     try {
       const response = await authApi.getCurrentUser();
@@ -233,5 +239,6 @@ export function useAuth() {
     requestPasswordReset,
     resetPassword,
     getCurrentCustomer,
+    hasPermission,
   };
 }

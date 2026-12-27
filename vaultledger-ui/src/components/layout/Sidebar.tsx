@@ -1,4 +1,4 @@
-import { NavLink, useLocation } from 'react-router-dom';
+﻿import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
 import {
@@ -31,29 +31,40 @@ const customerNavigation = [
   { name: 'Standing Instructions', href: '/standing-instructions', icon: Clock },
   { name: 'Fraud Alerts', href: '/fraud', icon: AlertTriangle },
   { name: 'Statements', href: '/statements', icon: FileSpreadsheet },
+  { name: 'Profile & Security', href: '/profile', icon: User },
 ] as const;
 
 const staffNavigation = [
   { name: 'Dashboard', href: '/staff/dashboard', icon: LayoutDashboard },
-  { name: 'Customers', href: '/staff/customers', icon: Users },
-  { name: 'Accounts', href: '/staff/accounts', icon: CreditCard },
-  { name: 'Transfers', href: '/staff/transfers', icon: ArrowLeftRight },
-  { name: 'Holds / Escrow', href: '/staff/holds', icon: Wallet },
-  { name: 'Split Payments', href: '/staff/split-payments', icon: GitBranch },
-  { name: 'Standing Instructions', href: '/staff/standing-instructions', icon: Clock },
-  { name: 'Fraud Alerts', href: '/staff/fraud', icon: AlertTriangle },
-  { name: 'EOD & Reconciliation', href: '/staff/eod', icon: Activity },
-  { name: 'Maker-Checker', href: '/staff/maker-checker', icon: GitMerge },
-  { name: 'Audit Trail', href: '/staff/audit', icon: FileText },
-  { name: 'Statements', href: '/staff/statements', icon: FileSpreadsheet },
-  { name: 'Admin', href: '/admin', icon: Settings },
+  { name: 'Customers', href: '/staff/customers', icon: Users, permission: 'customers.view' },
+  { name: 'Accounts', href: '/staff/accounts', icon: CreditCard, permission: 'accounts.view' },
+  { name: 'Transfers', href: '/staff/transfers', icon: ArrowLeftRight, permission: 'transfers.view' },
+  { name: 'Holds / Escrow', href: '/staff/holds', icon: Wallet, permission: 'holds.view' },
+  { name: 'Split Payments', href: '/staff/split-payments', icon: GitBranch, permission: 'split_payments.view' },
+  { name: 'Standing Instructions', href: '/staff/standing-instructions', icon: Clock, permission: 'standing_instructions.view' },
+  { name: 'Fraud Alerts', href: '/staff/fraud', icon: AlertTriangle, permission: 'fraud.view' },
+  { name: 'EOD & Reconciliation', href: '/staff/eod', icon: Activity, permission: 'eod.view' },
+  { name: 'Maker-Checker', href: '/staff/maker-checker', icon: GitMerge, permission: 'maker_checker.view' },
+  { name: 'Audit Trail', href: '/staff/audit', icon: FileText, permission: 'audit.view' },
+  { name: 'Statements', href: '/staff/statements', icon: FileSpreadsheet, permission: 'accounts.view' },
+  { name: 'Admin', href: '/admin', icon: Settings, roles: ['SuperAdmin', 'Admin'] },
+  { name: 'Profile & Security', href: '/staff/profile', icon: User },
 ] as const;
 
 export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const location = useLocation();
-  const { user, logout } = useAuth();
+  const { user, logout, hasPermission } = useAuth();
 
-  const navigation = user?.type === 'Staff' ? staffNavigation : customerNavigation;
+  const navigation = (user?.type === 'Staff' ? staffNavigation : customerNavigation)
+    .filter((item) => {
+      if ('roles' in item && !(user?.role && (item.roles as readonly string[]).includes(user.role))) {
+        return false;
+      }
+      if (user?.type === 'Staff' && 'permission' in item && item.permission && !hasPermission(item.permission)) {
+        return false;
+      }
+      return true;
+    });
 
   return (
     <aside
@@ -113,7 +124,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
             <div className="text-center text-xs text-gray-500">
               VaultLedger Core Banking
               <br />
-              <span className="text-gray-400">Local • Double-Entry Ledger</span>
+              <span className="text-gray-400">Local Demo - Double-Entry Ledger</span>
             </div>
             <NavLink
               to={user?.type === 'Staff' ? '/staff/dashboard' : '/dashboard'}

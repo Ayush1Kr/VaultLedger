@@ -179,7 +179,8 @@ export function Login() {
 
               <Button
                 type="submit"
-                className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-lg hover:shadow-xl transition-all duration-200 border-0 py-3"
+                variant="primary"
+                className="w-full py-3 bg-[#2563eb] text-white hover:bg-[#1d4ed8]"
                 disabled={loading}
               >
                 {loading ? 'Signing in...' : 'Sign in'}

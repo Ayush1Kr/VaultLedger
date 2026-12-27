@@ -5,7 +5,6 @@ using System.Text;
 using BCrypt.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using VaultLedger.Core;
 using VaultLedger.Infrastructure.Data;
@@ -15,7 +14,7 @@ namespace VaultLedger.Infrastructure.Services;
 public interface IAuthService
 {
     Task<AuthResult> LoginCustomerAsync(string email, string password, CancellationToken ct = default);
-    Task<AuthResult> LoginStaffAsync(string username, string password, CancellationToken ct = default);
+    Task<AuthResult> LoginStaffAsync(string email, string password, CancellationToken ct = default);
     Task<AuthResult> RegisterCustomerAsync(RegisterCustomerDto dto, CancellationToken ct = default);
     Task<AuthResult> RefreshTokenAsync(string refreshToken, CancellationToken ct = default);
     Task<bool> RevokeRefreshTokenAsync(string refreshToken, CancellationToken ct = default);
@@ -25,17 +24,27 @@ public interface IAuthService
     Task<bool> ChangePasswordAsync(int userId, string currentPassword, string newPassword, bool isStaff, CancellationToken ct = default);
     Task<Customer?> GetCustomerByIdAsync(int id, CancellationToken ct = default);
     Task<StaffUser?> GetStaffByIdAsync(int id, CancellationToken ct = default);
+    Task<AuthResult> LoginWithOtpAsync(string emailOrPhone, string code, CancellationToken ct = default);
+    Task<AuthResult> VerifyOtpAsync(string emailOrPhone, string code, string purpose, CancellationToken ct = default);
 }
+
+public interface IOtpService
+{
+    Task<OtpResult> RequestOtpAsync(string emailOrPhone, string purpose, CancellationToken ct = default);
+}
+
+public record OtpResult(bool Success, string? Error = null, string? MaskedContact = null);
 
 public record AuthResult(
     bool Success,
     string? AccessToken = null,
     string? RefreshToken = null,
     int? UserId = null,
-    string? UserType = null, // "Customer" or "Staff"
+    string? UserType = null,
     string? Error = null,
     string? FullName = null,
-    UserRoleType? Role = null
+    UserRoleType? Role = null,
+    List<string>? Permissions = null
 );
 
 public record RegisterCustomerDto(
@@ -53,12 +62,14 @@ public class AuthService : IAuthService
     private readonly VaultLedgerDbContext _db;
     private readonly IConfiguration _config;
     private readonly IEmailService _emailService;
+    private readonly ISmsService _smsService;
 
-    public AuthService(VaultLedgerDbContext db, IConfiguration config, IEmailService emailService)
+    public AuthService(VaultLedgerDbContext db, IConfiguration config, IEmailService emailService, ISmsService smsService)
     {
         _db = db;
         _config = config;
         _emailService = emailService;
+        _smsService = smsService;
     }
 
     public async Task<AuthResult> LoginCustomerAsync(string email, string password, CancellationToken ct = default)
@@ -76,11 +87,9 @@ public class AuthService : IAuthService
         if (!customer.EmailVerified)
             return new AuthResult(false, null, null, null, null, "Please verify your email before logging in.");
 
-        // Generate tokens
         var accessToken = GenerateAccessToken(customer.Id, "Customer", UserRoleType.Customer);
         var refreshToken = GenerateRefreshToken();
 
-        // Store refresh token
         customer.RefreshToken = HashToken(refreshToken);
         customer.RefreshTokenExpiry = DateTime.UtcNow.AddDays(7);
         customer.LastLoginAt = DateTime.UtcNow;
@@ -94,30 +103,27 @@ public class AuthService : IAuthService
             "Customer",
             null,
             $"{customer.FirstName} {customer.LastName}",
-            UserRoleType.Customer
+            UserRoleType.Customer,
+            new List<string> { "customers.view", "accounts.view", "transfers.view" }
         );
     }
 
-    public async Task<AuthResult> LoginStaffAsync(string username, string password, CancellationToken ct = default)
+    public async Task<AuthResult> LoginStaffAsync(string email, string password, CancellationToken ct = default)
     {
-        var staff = await _db.StaffUsers.FirstOrDefaultAsync(s => s.Username == username || s.Email == username, ct);
+        var staff = await _db.StaffUsers.FirstOrDefaultAsync(s => s.Username == email || s.Email == email, ct);
         if (staff == null)
-            return new AuthResult(false, null, null, null, null, "Invalid username or password");
+            return new AuthResult(false, null, null, null, null, "Invalid email or password");
 
         if (!BCrypt.Net.BCrypt.Verify(password, staff.PasswordHash))
-            return new AuthResult(false, null, null, null, null, "Invalid username or password");
+            return new AuthResult(false, null, null, null, null, "Invalid email or password");
 
         if (!staff.IsActive)
             return new AuthResult(false, null, null, null, null, "Account is deactivated. Contact administrator.");
 
-        // Map StaffRole to UserRoleType for JWT
         var userRole = MapStaffRoleToUserRoleType(staff.Role);
-
-        // Generate tokens
         var accessToken = GenerateAccessToken(staff.Id, "Staff", userRole);
         var refreshToken = GenerateRefreshToken();
 
-        // Store refresh token
         staff.RefreshToken = HashToken(refreshToken);
         staff.RefreshTokenExpiry = DateTime.UtcNow.AddDays(7);
         staff.LastLoginAt = DateTime.UtcNow;
@@ -131,35 +137,27 @@ public class AuthService : IAuthService
             "Staff",
             null,
             staff.FullName,
-            userRole
+            userRole,
+            GetEffectivePermissions(staff)
         );
     }
 
     public async Task<AuthResult> RegisterCustomerAsync(RegisterCustomerDto dto, CancellationToken ct = default)
     {
-        // Check if email exists
         if (await _db.Customers.AnyAsync(c => c.Email == dto.Email, ct))
             return new AuthResult(false, null, null, null, null, "Email already registered");
 
-        // Check PAN uniqueness
         if (await _db.Customers.AnyAsync(c => c.PanNumber == dto.PanNumber, ct))
             return new AuthResult(false, null, null, null, null, "PAN/Tax ID already registered");
 
-        // Check Aadhaar uniqueness
         if (!string.IsNullOrWhiteSpace(dto.AadhaarNumber))
         {
             if (await _db.Customers.AnyAsync(c => c.AadhaarNumber == dto.AadhaarNumber, ct))
                 return new AuthResult(false, null, null, null, null, "Aadhaar number already registered");
         }
 
-        // Hash password
         var passwordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password, BCrypt.Net.BCrypt.GenerateSalt(12));
 
-        // Generate email verification token
-        var verificationToken = GenerateSecureToken();
-        var verificationTokenExpiry = DateTime.UtcNow.AddHours(24);
-
-        // Create customer
         var customer = new Customer
         {
             CustomerCode = $"CUST-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6]}".ToUpper(),
@@ -171,8 +169,8 @@ public class AuthService : IAuthService
             AadhaarNumber = dto.AadhaarNumber,
             PhoneNumber = dto.PhoneNumber,
             KYCStatus = KYCStatus.Pending,
-            EmailVerificationToken = verificationToken,
-            EmailVerificationTokenExpiry = verificationTokenExpiry,
+            EmailVerificationToken = GenerateSecureToken(),
+            EmailVerificationTokenExpiry = DateTime.UtcNow.AddHours(24),
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
@@ -180,8 +178,7 @@ public class AuthService : IAuthService
         _db.Customers.Add(customer);
         await _db.SaveChangesAsync(ct);
 
-        // Send verification email
-        await _emailService.SendEmailVerificationAsync(customer.Email, $"{customer.FirstName} {customer.LastName}", verificationToken);
+        await _emailService.SendEmailVerificationAsync(customer.Email, $"{customer.FirstName} {customer.LastName}", customer.EmailVerificationToken!);
 
         return new AuthResult(
             true,
@@ -191,7 +188,8 @@ public class AuthService : IAuthService
             "Customer",
             null,
             $"{customer.FirstName} {customer.LastName}",
-            UserRoleType.Customer
+            UserRoleType.Customer,
+            new List<string> { "customers.view", "accounts.view", "transfers.view" }
         );
     }
 
@@ -199,7 +197,6 @@ public class AuthService : IAuthService
     {
         var hashedToken = HashToken(refreshToken);
 
-        // Check customer
         var customer = await _db.Customers.FirstOrDefaultAsync(c => c.RefreshToken == hashedToken, ct);
         if (customer != null)
         {
@@ -225,7 +222,6 @@ public class AuthService : IAuthService
             );
         }
 
-        // Check staff
         var staff = await _db.StaffUsers.FirstOrDefaultAsync(s => s.RefreshToken == hashedToken, ct);
         if (staff != null)
         {
@@ -248,7 +244,8 @@ public class AuthService : IAuthService
                 "Staff",
                 null,
                 staff.FullName,
-                userRole
+                userRole,
+                GetEffectivePermissions(staff)
             );
         }
 
@@ -295,7 +292,6 @@ public class AuthService : IAuthService
         customer.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
 
-        await _emailService.SendWelcomeAsync(customer.Email, $"{customer.FirstName} {customer.LastName}");
         return true;
     }
 
@@ -303,7 +299,7 @@ public class AuthService : IAuthService
     {
         var customer = await _db.Customers.FirstOrDefaultAsync(c => c.Email == email, ct);
         if (customer == null)
-            return true; // Don't reveal if email exists
+            return true;
 
         var resetToken = GenerateSecureToken();
         customer.PasswordResetToken = resetToken;
@@ -329,7 +325,6 @@ public class AuthService : IAuthService
         customer.PasswordResetTokenExpiry = null;
         customer.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
-
         return true;
     }
 
@@ -337,7 +332,7 @@ public class AuthService : IAuthService
     {
         if (isStaff)
         {
-            var staff = await _db.StaffUsers.FindAsync(new object[] { userId }, ct);
+            var staff = await _db.StaffUsers.FirstOrDefaultAsync(s => s.Id == userId, ct);
             if (staff == null) return false;
             if (!BCrypt.Net.BCrypt.Verify(currentPassword, staff.PasswordHash)) return false;
 
@@ -348,7 +343,7 @@ public class AuthService : IAuthService
         }
         else
         {
-            var customer = await _db.Customers.FindAsync(new object[] { userId }, ct);
+            var customer = await _db.Customers.FirstOrDefaultAsync(c => c.Id == userId, ct);
             if (customer == null) return false;
             if (!BCrypt.Net.BCrypt.Verify(currentPassword, customer.PasswordHash)) return false;
 
@@ -361,12 +356,12 @@ public class AuthService : IAuthService
 
     public async Task<Customer?> GetCustomerByIdAsync(int id, CancellationToken ct = default)
     {
-        return await _db.Customers.FindAsync(new object[] { id }, ct);
+        return await _db.Customers.FirstOrDefaultAsync(c => c.Id == id, ct);
     }
 
     public async Task<StaffUser?> GetStaffByIdAsync(int id, CancellationToken ct = default)
     {
-        return await _db.StaffUsers.FindAsync(new object[] { id }, ct);
+        return await _db.StaffUsers.FirstOrDefaultAsync(s => s.Id == id, ct);
     }
 
     private UserRoleType MapStaffRoleToUserRoleType(StaffRole role)
@@ -374,7 +369,7 @@ public class AuthService : IAuthService
         return role switch
         {
             StaffRole.SuperAdmin => UserRoleType.SuperAdmin,
-            StaffRole.Admin => UserRoleType.SuperAdmin,
+            StaffRole.Admin => UserRoleType.Admin,
             StaffRole.Teller => UserRoleType.Teller,
             StaffRole.ComplianceOfficer => UserRoleType.Compliance,
             StaffRole.Auditor => UserRoleType.Auditor,
@@ -424,4 +419,114 @@ public class AuthService : IAuthService
     {
         return Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
     }
+
+    public async Task<AuthResult> LoginWithOtpAsync(string emailOrPhone, string code, CancellationToken ct = default)
+    {
+        return await VerifyOtpAsync(emailOrPhone, code, "login", ct);
+    }
+
+    public async Task<AuthResult> VerifyOtpAsync(string emailOrPhone, string code, string purpose, CancellationToken ct = default)
+    {
+        var input = emailOrPhone.Trim().ToLowerInvariant();
+        var otp = await _db.OtpTokens.FirstOrDefaultAsync(o =>
+            o.Code == code &&
+            o.EmailOrPhone.ToLower() == input &&
+            o.Purpose == purpose &&
+            !o.IsUsed &&
+            o.ExpiresAt > DateTime.UtcNow, ct);
+
+        if (otp == null)
+        {
+            return new AuthResult(false, null, null, null, null, "Invalid or expired OTP code");
+        }
+
+        otp.IsUsed = true;
+        await _db.SaveChangesAsync(ct);
+
+        var user = await _db.StaffUsers.FirstOrDefaultAsync(s =>
+            s.Email.ToLower() == input || s.Username.ToLower() == input, ct);
+        var customer = await _db.Customers.FirstOrDefaultAsync(c =>
+            c.Email.ToLower() == input, ct);
+
+        if (user != null)
+        {
+            var userRole = MapStaffRoleToUserRoleType(user.Role);
+            var accessToken = GenerateAccessToken(user.Id, "Staff", userRole);
+            var refreshToken = GenerateRefreshToken();
+
+            user.RefreshToken = HashToken(refreshToken);
+            user.RefreshTokenExpiry = DateTime.UtcNow.AddDays(7);
+            user.LastLoginAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync(ct);
+
+            return new AuthResult(
+                true,
+                accessToken,
+                refreshToken,
+                user.Id,
+                "Staff",
+                null,
+                user.FullName,
+                userRole,
+                GetEffectivePermissions(user)
+            );
+        }
+
+        if (customer != null)
+        {
+            var accessToken = GenerateAccessToken(customer.Id, "Customer", UserRoleType.Customer);
+            var refreshToken = GenerateRefreshToken();
+
+            customer.RefreshToken = HashToken(refreshToken);
+            customer.RefreshTokenExpiry = DateTime.UtcNow.AddDays(7);
+            customer.LastLoginAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync(ct);
+
+            return new AuthResult(
+                true,
+                accessToken,
+                refreshToken,
+                customer.Id,
+                "Customer",
+                null,
+                $"{customer.FirstName} {customer.LastName}",
+                UserRoleType.Customer,
+                new List<string> { "customers.view", "accounts.view", "transfers.view" }
+            );
+        }
+
+        return new AuthResult(false, null, null, null, null, "User not found");
+    }
+
+    private string MaskContact(string input)
+    {
+        if (input.Contains("@"))
+        {
+            var parts = input.Split('@');
+            var local = parts[0];
+            var domain = parts[1];
+            if (local.Length <= 2) return input;
+            return $"{local[0]}{new string('*', local.Length - 2)}{local[^1]}@{domain}";
+        }
+        else
+        {
+            if (input.Length <= 4) return input;
+            return $"{input.Substring(0, 3)}****{input.Substring(input.Length - 4)}";
+        }
+    }
+
+    private List<string> GetEffectivePermissions(StaffUser staff)
+    {
+        if (staff.Role == StaffRole.SuperAdmin)
+            return StaffPermissions.AllPermissions.ToList();
+
+        if (staff.Role == StaffRole.Custom && !string.IsNullOrEmpty(staff.CustomPermissions))
+            return staff.CustomPermissions.Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
+
+        if (StaffPermissions.RolePermissions.TryGetValue(staff.Role, out var perms))
+            return perms.ToList();
+
+        return new List<string>();
+    }
 }
+

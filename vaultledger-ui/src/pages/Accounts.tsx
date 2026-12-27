@@ -27,13 +27,22 @@ const createAccountSchema = z.object({
 type CreateAccountForm = z.infer<typeof createAccountSchema>;
 
 export function Accounts() {
-  const { accounts, loading, fetchAccounts, fetchMyAccounts, createAccount, freeze, unfreeze } = useAccounts();
+  const { accounts, loading, error: accountsError, fetchAccounts, fetchMyAccounts, createAccount, freeze, unfreeze, credit } = useAccounts();
   const { customers, loading: customersLoading, fetchCustomers } = useCustomers();
-  const { user, getCurrentCustomer } = useAuth();
+  const { user, hasPermission } = useAuth();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showCreditModal, setShowCreditModal] = useState(false);
+  const [creditAccountId, setCreditAccountId] = useState<number | null>(null);
+  const [creditAmount, setCreditAmount] = useState('');
+  const [creditCurrency, setCreditCurrency] = useState('INR');
+  const [creditDescription, setCreditDescription] = useState('Internal credit / deposit');
+  const [creditLoading, setCreditLoading] = useState(false);
+  const [creditError, setCreditError] = useState('');
+  const [createError, setCreateError] = useState('');
+  const [pageFeedback, setPageFeedback] = useState<{ type: 'success' | 'danger'; message: string } | null>(null);
 
   const isCustomer = user?.type === 'Customer';
   const customerId = user?.id;
@@ -58,22 +67,106 @@ export function Accounts() {
   });
 
   const handleFreeze = async (id: number) => {
-    await freeze(id);
+    if (!hasPermission('accounts.freeze')) return;
+    const account = accounts.find(a => a.id === id);
+    setPageFeedback(null);
+    try {
+      const ok = await freeze(id);
+      if (ok) {
+        setPageFeedback({ type: 'success', message: `Account ${account?.accountNumber || `#${id}`} frozen successfully.` });
+      } else {
+        setPageFeedback({ type: 'danger', message: 'Failed to freeze account.' });
+      }
+    } catch (err: any) {
+      setPageFeedback({ type: 'danger', message: err?.response?.data?.error || err?.message || 'Failed to freeze account.' });
+    }
   };
 
   const handleUnfreeze = async (id: number) => {
-    await unfreeze(id);
+    if (!hasPermission('accounts.edit')) return;
+    const account = accounts.find(a => a.id === id);
+    setPageFeedback(null);
+    try {
+      const ok = await unfreeze(id);
+      if (ok) {
+        setPageFeedback({ type: 'success', message: `Account ${account?.accountNumber || `#${id}`} reactivated successfully.` });
+      } else {
+        setPageFeedback({ type: 'danger', message: 'Failed to unfreeze account.' });
+      }
+    } catch (err: any) {
+      setPageFeedback({ type: 'danger', message: err?.response?.data?.error || err?.message || 'Failed to unfreeze account.' });
+    }
+  };
+
+  const handleOpenCreditModal = (id: number) => {
+    if (!hasPermission('accounts.create')) return;
+    const account = accounts.find(a => a.id === id);
+    setCreditAccountId(id);
+    setCreditAmount('');
+    setCreditCurrency(account?.currency || 'INR');
+    setCreditDescription('Internal credit / deposit');
+    setCreditError('');
+    setPageFeedback(null);
+    setShowCreditModal(true);
+  };
+
+  const handleSubmitCredit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!creditAccountId) {
+      setCreditError('Select an account to credit.');
+      return;
+    }
+    const parsedAmount = parseFloat(creditAmount);
+    if (!creditAmount || Number.isNaN(parsedAmount) || parsedAmount <= 0) {
+      setCreditError('Please enter a valid amount greater than zero.');
+      return;
+    }
+    setCreditError('');
+    setCreditLoading(true);
+    try {
+      await credit(creditAccountId, {
+        amount: parsedAmount,
+        currencyCode: creditCurrency,
+        description: creditDescription || 'Staff credit deposit',
+      });
+      const account = accounts.find(a => a.id === creditAccountId);
+      setShowCreditModal(false);
+      setCreditAccountId(null);
+      setCreditAmount('');
+      setCreditCurrency('INR');
+      setCreditDescription('Internal credit / deposit');
+      await fetchAccounts();
+      setPageFeedback({
+        type: 'success',
+        message: `Credited ${formatCurrency(parsedAmount, creditCurrency)} to ${account?.accountNumber || `account #${creditAccountId}`}.`,
+      });
+    } catch (err: any) {
+      setCreditError(err.response?.data?.error || err.message || 'Failed to credit account');
+    } finally {
+      setCreditLoading(false);
+    }
   };
 
   const onSubmit = async (data: CreateAccountForm) => {
-    const result = await createAccount(data);
+    if (!hasPermission('accounts.create')) return;
+    setCreateError('');
+    setPageFeedback(null);
+    const result = await createAccount(data) as { success: boolean; account?: any; error?: string };
     if (result.success) {
       setShowCreateModal(false);
       reset();
+      setPageFeedback({
+        type: 'success',
+        message: `Account ${result.account?.accountNumber || ''} created successfully.`,
+      });
+    } else {
+      setCreateError(result.error || 'Account creation failed');
     }
   };
 
   const handleOpenCreateModal = () => {
+    if (!hasPermission('accounts.create')) return;
+    setCreateError('');
     setShowCreateModal(true);
   };
 
@@ -114,20 +207,36 @@ export function Accounts() {
     { value: 'EUR', label: 'EUR - Euro' },
   ];
 
+  const creditAccount = accounts.find(a => a.id === creditAccountId);
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">{isCustomer ? 'My Accounts' : 'Account Management'}</h1>
-          <p className="text-gray-500 mt-1">{isCustomer ? 'View your accounts and balances' : 'Manage accounts, balances, and statuses'}</p>
+          <h1 className="text-2xl font-bold text-gray-900">{isCustomer ? 'My Accounts' : 'Accounts'}</h1>
+          <p className="text-gray-500 mt-1">{isCustomer ? 'Your personal banking overview' : 'Manage customer accounts, balances and status'}</p>
         </div>
-        {!isCustomer && (
-          <Button onClick={() => setShowCreateModal(true)} className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-lg hover:shadow-xl transition-all duration-200 border-0">
-            <Plus className="w-4 h-4 mr-2" />
-            Create Account
-          </Button>
-        )}
+        <div className="flex gap-2">
+          {!isCustomer && hasPermission('accounts.create') && (
+            <Button onClick={() => setShowCreateModal(true)} variant="primary">
+              <Plus className="w-4 h-4 mr-2" />
+              Create Account
+            </Button>
+          )}
+        </div>
       </div>
+
+      {pageFeedback && (
+        <Alert variant={pageFeedback.type} dismissible onDismiss={() => setPageFeedback(null)}>
+          {pageFeedback.message}
+        </Alert>
+      )}
+
+      {accountsError && (
+        <Alert variant="danger" dismissible>
+          {accountsError}
+        </Alert>
+      )}
 
       {!isCustomer && (
         <Card className="mb-4">
@@ -162,7 +271,7 @@ export function Accounts() {
 
       <Card>
         <CardHeader>
-          <CardTitle>{isCustomer ? 'Your Accounts' : 'All Accounts'}</CardTitle>
+          <CardTitle>{isCustomer ? 'Your Accounts' : 'Account Management'}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="overflow-x-auto">
@@ -182,7 +291,7 @@ export function Accounts() {
               </TableHeader>
               <TableBody>
                 {filteredAccounts.map((account) => (
-                  <TableRow key={account.id} className="border-b border-gray-100 hover:bg-gray-50">
+                  <TableRow key={account.id ?? account.accountNumber} className="border-b border-gray-100 hover:bg-gray-50">
                     <TableCell><strong>{account.accountNumber}</strong></TableCell>
                     {!isCustomer && <TableCell>{account.customerCode}</TableCell>}
                     <TableCell>
@@ -200,15 +309,21 @@ export function Accounts() {
                     {!isCustomer && (
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-2">
-                          {account.status === 'Active' ? (
-                            <Button variant="danger" size="sm" onClick={() => handleFreeze(account.id)}>
+                          {hasPermission('accounts.freeze') && account.status === 'Active' ? (
+                            <Button variant="danger" size="sm" onClick={() => handleFreeze(account.id)} disabled={loading}>
                               Freeze
                             </Button>
-                          ) : (
-                            <Button variant="outline" size="sm" onClick={() => handleUnfreeze(account.id)}>
+                          ) : null}
+                          {hasPermission('accounts.edit') && account.status !== 'Active' ? (
+                            <Button variant="outline" size="sm" onClick={() => handleUnfreeze(account.id)} disabled={loading}>
                               Unfreeze
                             </Button>
-                          )}
+                          ) : null}
+                          {hasPermission('accounts.create') && account.status === 'Active' ? (
+                            <Button variant="primary" size="sm" onClick={() => handleOpenCreditModal(account.id)} disabled={loading}>
+                              Credit Balance
+                            </Button>
+                          ) : null}
                         </div>
                       </TableCell>
                     )}
@@ -235,82 +350,130 @@ export function Accounts() {
           size="md"
         >
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+            {createError && (
+              <Alert variant="danger" dismissible onDismiss={() => setCreateError('')}>
+                {createError}
+              </Alert>
+            )}
             {/* Customer field - auto-filled for customers, dropdown for staff */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Customer</label>
-              {isCustomer && (
-                <>
-                  <Input
-                    value={user?.customerCode || 'Your Account'}
-                    disabled
-                    className="bg-gray-50 cursor-not-allowed"
-                  />
-                  <input type="hidden" {...register('customerId', { valueAsNumber: true })} defaultValue={customerId} />
-                  <p className="mt-1 text-sm text-gray-500">Account will be created under your profile: {user?.email}</p>
-                </>
-              )}
-              {!isCustomer && (
-                <>
-                  <Select
-                    {...register('customerId', { valueAsNumber: true })}
-                    options={customers.map(c => ({ value: String(c.id), label: `${c.customerCode} - ${c.firstName} ${c.lastName} (${c.email})` }))}
-                    placeholder="Select customer"
-                  />
-                  {errors.customerId && <p className="text-sm text-danger-600 mt-1">{errors.customerId.message}</p>}
-                </>
-              )}
-            </div>
             <div className="grid grid-cols-2 gap-4">
-              <div>
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-gray-700 mb-1">Customer</label>
+                <Select
+                  {...register('customerId', { valueAsNumber: true })}
+                  disabled={isCustomer}
+                  options={customers.map(c => ({ value: String(c.id), label: `${c.customerCode} - ${c.firstName} ${c.lastName}` }))}
+                />
+                {errors.customerId && <p className="text-sm text-danger-600 mt-1">{errors.customerId.message}</p>}
+              </div>
+              <div className="space-y-2">
                 <label className="block text-sm font-medium text-gray-700 mb-1">Currency</label>
                 <Select
                   {...register('currencyCode')}
                   options={currencyOptions}
                 />
               </div>
-              <div>
+              <div className="space-y-2">
                 <label className="block text-sm font-medium text-gray-700 mb-1">Account Type</label>
                 <Select
                   {...register('accountType')}
                   options={accountTypeOptions}
                 />
               </div>
-            </div>
-            <div className="grid grid-cols-3 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Minimum Balance (Optional)</label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  {...register('minimumBalance', { valueAsNumber: true })}
-                  placeholder="0.00"
-                />
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-gray-700 mb-1">Minimum Balance</label>
+                <Input type="number" {...register('minimumBalance', { setValueAs: (v) => (v === '' || v === null || v === undefined || Number.isNaN(Number(v)) ? undefined : Number(v)) })} placeholder="0" />
               </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Daily Debit Limit (Optional)</label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  {...register('dailyDebitLimit', { valueAsNumber: true })}
-                  placeholder="0.00"
-                />
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-gray-700 mb-1">Daily Debit Limit</label>
+                <Input type="number" {...register('dailyDebitLimit', { setValueAs: (v) => (v === '' || v === null || v === undefined || Number.isNaN(Number(v)) ? undefined : Number(v)) })} placeholder="0" />
               </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Overdraft Limit (Optional)</label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  {...register('overdraftLimit', { valueAsNumber: true })}
-                  placeholder="0.00"
-                />
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-gray-700 mb-1">Overdraft Limit</label>
+                <Input type="number" {...register('overdraftLimit', { setValueAs: (v) => (v === '' || v === null || v === undefined || Number.isNaN(Number(v)) ? undefined : Number(v)) })} placeholder="0" />
               </div>
             </div>
             <div className="flex justify-end gap-3 pt-4 border-t">
               <Button type="button" variant="outline" onClick={() => setShowCreateModal(false)}>Cancel</Button>
-              <Button type="submit" disabled={loading} className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-lg hover:shadow-xl transition-all duration-200 border-0">Create Account</Button>
+              <Button
+                type="submit"
+                disabled={loading}
+                variant="primary"
+                className="cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
+              >
+                Create Account
+              </Button>
+            </div>
+          </form>
+        </Modal>
+
+        {/* Credit Balance Modal */}
+        <Modal
+          open={showCreditModal}
+          onClose={() => { setShowCreditModal(false); setCreditAccountId(null); }}
+          title="Credit Account Balance"
+          size="md"
+        >
+          <form onSubmit={handleSubmitCredit} className="space-y-4">
+            {creditError && <Alert variant="danger">{creditError}</Alert>}
+            <div className="space-y-2">
+              <label className="block text-sm font-medium text-gray-700 mb-1">Account Number</label>
+              <Input
+                type="text"
+                readOnly
+                value={creditAccount ? `${creditAccount.accountNumber} (${creditAccount.customerCode || creditAccount.accountType})` : creditAccountId ? `Account #${creditAccountId}` : ''}
+                className="w-full font-mono bg-gray-50"
+              />
+              {creditAccount && (
+                <p className="text-xs text-gray-500">
+                  Current balance: {formatCurrency(creditAccount.ledgerBalance, creditAccount.currency)} · Status: {creditAccount.status}
+                </p>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-gray-700 mb-1">Amount</label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  value={creditAmount}
+                  onChange={(e) => setCreditAmount(e.target.value)}
+                  className="w-full"
+                  placeholder="0.00"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="block text-sm font-medium text-gray-700 mb-1">Currency</label>
+                <Select
+                  value={creditCurrency}
+                  onChange={(e) => setCreditCurrency(e.target.value)}
+                  options={currencyOptions}
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
+              <Input
+                type="text"
+                value={creditDescription}
+                onChange={(e) => setCreditDescription(e.target.value)}
+                className="w-full"
+                placeholder="Internal credit / deposit"
+              />
+            </div>
+            <div className="flex justify-end gap-3 pt-4 border-t">
+              <Button type="button" variant="outline" onClick={() => { setShowCreditModal(false); setCreditAccountId(null); setCreditAmount(''); setCreditCurrency('INR'); setCreditDescription('Internal credit / deposit'); setCreditError(''); }}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={creditLoading}
+                variant="primary"
+                className="cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
+              >
+                {creditLoading ? 'Crediting...' : 'Credit Balance'}
+              </Button>
             </div>
           </form>
         </Modal>

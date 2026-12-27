@@ -40,6 +40,7 @@ public class VaultLedgerDbContext : DbContext
     public DbSet<SplitPaymentLeg> SplitPaymentLegs => Set<SplitPaymentLeg>();
     public DbSet<EODJobRun> EODJobRuns => Set<EODJobRun>();
     public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
+    public DbSet<OtpToken> OtpTokens => Set<OtpToken>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

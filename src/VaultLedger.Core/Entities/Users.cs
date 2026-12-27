@@ -7,7 +7,8 @@ public enum UserRoleType
     Compliance = 3,
     SuperAdmin = 4,
     Auditor = 5,
-    Support = 6
+    Support = 6,
+    Admin = 7
 }
 
 public class AppUser

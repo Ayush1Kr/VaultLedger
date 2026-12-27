@@ -78,7 +78,17 @@ public class SplitPaymentService : ISplitPaymentService
 
             var fraud = await _fraud.EvaluateAsync(buyer.CustomerId, buyer.Id, total, request.CurrencyCode, ct);
             if (fraud.Action != FraudAction.Allow)
-                return await Reject(tx, $"Split payment was not authorized: {fraud.Reason}", ct);
+            {
+                // Persist the fraud alert (and any account freeze) so staff can review it.
+                if (fraud.Action == FraudAction.BlockAndFreeze)
+                {
+                    buyer.Status = AccountStatus.Frozen;
+                    _db.Accounts.Update(buyer);
+                    await _db.SaveChangesAsync(ct);
+                }
+                await tx.CommitAsync(ct);
+                return new(false, null, $"Split payment was not authorized: {fraud.Reason}");
+            }
 
             buyer.LedgerBalance = buyer.LedgerBalance - new Money(total, request.CurrencyCode);
             for (var i = 0; i < request.Legs.Count; i++)

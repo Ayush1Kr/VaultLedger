@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { api, customerApi, accountApi, transferApi, holdApi, fraudApi, eodApi, makerCheckerApi, auditApi } from '@/services/api';
-import type { Customer, Account, TransferRequest, TransferResponse, HoldResponse, FraudAlert, TrialBalanceResult, MakerCheckerRequest } from '@/types';
+import type { Customer, Account, TransferRequest, TransferResponse, Hold, HoldResponse, FraudAlert, TrialBalanceResult, MakerCheckerRequest } from '@/types';
 
 export function useCustomers() {
   const { customers, setCustomers, addCustomer, updateCustomer } = useAppStore();
@@ -78,14 +78,32 @@ export function useCustomers() {
       const ok = await customerApi.updateKyc(id, status, remarks);
       if (ok) {
         updateCustomer(id, { kycStatus: status as Customer['kycStatus'] });
+        return { success: true };
       }
-      return ok;
-    } catch {
-      return false;
+      return { success: false, error: 'KYC update failed' };
+    } catch (err: any) {
+      const errorMsg = err.response?.data?.error || err.response?.data?.message || err.message || 'KYC update failed';
+      return { success: false, error: errorMsg };
     }
   }, [updateCustomer]);
 
-  return { customers, loading, error, fetchCustomers, fetchCustomerById, fetchMe, onboard, updateKyc };
+  const update = useCallback(async (id: number, data: { firstName: string; lastName: string; email: string; panNumber: string; aadhaarNumber?: string; phoneNumber?: string }) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await customerApi.update(id, data);
+      updateCustomer(id, result as Partial<Customer>);
+      return { success: true, customer: result };
+    } catch (err: any) {
+      const errorMsg = err.response?.data?.error || err.response?.data?.message || err.message || 'Update failed';
+      setError(errorMsg);
+      return { success: false, error: errorMsg };
+    } finally {
+      setLoading(false);
+    }
+  }, [updateCustomer]);
+
+  return { customers, loading, error, fetchCustomers, fetchCustomerById, fetchMe, onboard, update, updateKyc };
 }
 
 export function useAccounts() {
@@ -161,12 +179,37 @@ export function useAccounts() {
     return ok;
   }, [updateAccount]);
 
-  return { accounts, loading, error, fetchAccounts, fetchMyAccounts, fetchByCustomer, createAccount, freeze, unfreeze };
+  const credit = useCallback(async (id: number, data: { amount: number; currencyCode: string; description?: string; narration?: string }) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await accountApi.credit(id, data);
+      if (result) {
+        // Update the account balance in the store
+        updateAccount(id, { 
+          ledgerBalance: result.newBalance,
+          availableBalance: result.newBalance 
+        });
+        return { success: true, result };
+      }
+      return { success: false, error: 'Credit failed' };
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Credit failed';
+      setError(errorMsg);
+      return { success: false, error: errorMsg };
+    } finally {
+      setLoading(false);
+    }
+  }, [updateAccount]);
+
+  return { accounts, loading, error, fetchAccounts, fetchMyAccounts, fetchByCustomer, createAccount, freeze, unfreeze, credit };
 }
 
 export function useTransfers() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [history, setHistory] = useState<import('@/types').TransferHistoryEntry[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
 
   const executeTransfer = useCallback(async (data: TransferRequest): Promise<TransferResponse | null> => {
     setLoading(true);
@@ -174,31 +217,78 @@ export function useTransfers() {
     try {
       const result = await transferApi.transfer(data, data.idempotencyKey);
       return result || null;
-    } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Transfer failed';
+    } catch (err: any) {
+      const apiMessage = err?.response?.data?.error || err?.response?.data?.message;
+      const errorMsg = apiMessage
+        || (err?.code === 'ERR_NETWORK'
+          ? 'Could not reach the API server. Please check that the backend is running.'
+          : err instanceof Error ? err.message : 'Transfer failed');
       setError(errorMsg);
-      return null;
+      return { success: false, errorMessage: errorMsg };
     } finally {
       setLoading(false);
     }
   }, []);
 
-  return { executeTransfer, loading, error };
+  const fetchHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const data = await transferApi.history();
+      setHistory(data || []);
+      return data || [];
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load transfer history');
+      return [];
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  const reverseTransfer = useCallback(async (journalId: number, reason: string) => {
+    try {
+      const result = await transferApi.reverse(journalId, reason);
+      return { success: true, reference: result.reference };
+    } catch (err: any) {
+      const message = err?.response?.data?.error || err?.response?.data?.message || err.message || 'Reversal failed';
+      return { success: false, error: message };
+    }
+  }, []);
+
+  return { executeTransfer, fetchHistory, reverseTransfer, history, historyLoading, loading, error };
 }
 
 export function useHolds() {
+  const [holds, setHolds] = useState<Hold[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const extractError = (err: any, fallback: string) =>
+    err?.response?.data?.error || err?.response?.data?.message || err?.message || fallback;
+
+  const fetchHolds = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await holdApi.getAll();
+      setHolds(data || []);
+    } catch (err) {
+      setError(extractError(err, 'Failed to fetch holds'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   const placeHold = useCallback(async (data: { accountId: number; amount: number; currencyCode: string; purpose: string; authReference?: string }): Promise<HoldResponse | null> => {
     setLoading(true);
     setError(null);
     try {
       const result = await holdApi.place(data);
+      if (!result?.success) {
+        setError(result?.errorMessage || 'Hold placement failed');
+      }
       return result || null;
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Hold placement failed';
-      setError(errorMsg);
+      setError(extractError(err, 'Hold placement failed'));
       return null;
     } finally {
       setLoading(false);
@@ -206,26 +296,40 @@ export function useHolds() {
   }, []);
 
   const capture = useCallback(async (holdId: number, journalRef?: string, decidedBy = 'web') => {
+    setLoading(true);
+    setError(null);
     try {
-      return await holdApi.capture(holdId, journalRef, decidedBy);
-    } catch {
+      await holdApi.capture(holdId, journalRef, decidedBy);
+      return true;
+    } catch (err) {
+      setError(extractError(err, 'Failed to capture hold'));
       return false;
+    } finally {
+      setLoading(false);
     }
   }, []);
 
   const release = useCallback(async (holdId: number, decidedBy = 'web') => {
+    setLoading(true);
+    setError(null);
     try {
-      return await holdApi.release(holdId, decidedBy);
-    } catch {
+      await holdApi.release(holdId, decidedBy);
+      return true;
+    } catch (err) {
+      setError(extractError(err, 'Failed to release hold'));
       return false;
+    } finally {
+      setLoading(false);
     }
   }, []);
 
-  return { placeHold, capture, release, loading, error };
+  const clearError = useCallback(() => setError(null), []);
+
+  return { holds, placeHold, capture, release, fetchHolds, clearError, loading, error };
 }
 
 export function useFraudAlerts() {
-  const { fraudAlerts, setFraudAlerts, addFraudAlert } = useAppStore();
+  const { fraudAlerts, setFraudAlerts } = useAppStore();
   const [loading, setLoading] = useState(false);
 
   const fetchAlerts = useCallback(async () => {
@@ -240,56 +344,84 @@ export function useFraudAlerts() {
     }
   }, [setFraudAlerts]);
 
-  return { alerts: fraudAlerts, loading, fetchAlerts };
+  const updateAlert = useCallback(async (id: number, action: 'resolve' | 'dismiss') => {
+    try {
+      const result = action === 'resolve' ? await fraudApi.resolve(id) : await fraudApi.dismiss(id);
+      setFraudAlerts(useAppStore.getState().fraudAlerts.map(a =>
+        a.id === id ? { ...a, status: result.status, resolvedAt: new Date().toISOString() } : a
+      ));
+      return { success: true, status: result.status };
+    } catch (err: any) {
+      return { success: false, error: err?.response?.data?.error || err.message || 'Failed to update alert' };
+    }
+  }, [setFraudAlerts]);
+
+  return { alerts: fraudAlerts, loading, fetchAlerts, updateAlert };
 }
 
 export function useEod() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const runTrialBalance = useCallback(async (forDate?: string): Promise<import('@/types').TrialBalanceResult | null> => {
+  const extractEodError = (err: any, fallback: string) =>
+    err?.response?.data?.error || err?.response?.data?.message || err?.message || fallback;
+
+  const runTrialBalance = useCallback(async (forDate?: string): Promise<{ success: boolean; data?: import('@/types').TrialBalanceResult; error?: string }> => {
     setLoading(true);
     setError(null);
     try {
       const result = await eodApi.trialBalance(forDate);
-      return result || null;
+      if (!result) return { success: false, error: 'Trial balance returned no result' };
+      return { success: true, data: result };
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Trial balance failed';
+      const errorMsg = extractEodError(err, 'Trial balance failed');
       setError(errorMsg);
-      return null;
+      return { success: false, error: errorMsg };
     } finally {
       setLoading(false);
     }
   }, []);
 
-  const postFees = useCallback(async () => {
+  const postFees = useCallback(async (): Promise<{ success: boolean; error?: string }> => {
     setLoading(true);
+    setError(null);
     try {
-      return await eodApi.postFeesMonthly();
-    } catch {
-      return false;
+      await eodApi.postFeesMonthly();
+      return { success: true };
+    } catch (err) {
+      const errorMsg = extractEodError(err, 'Fee posting failed');
+      setError(errorMsg);
+      return { success: false, error: errorMsg };
     } finally {
       setLoading(false);
     }
   }, []);
 
-  const accrueDaily = useCallback(async (forDate: string) => {
+  const accrueDaily = useCallback(async (forDate: string): Promise<{ success: boolean; error?: string }> => {
     setLoading(true);
+    setError(null);
     try {
-      return await eodApi.accrueDaily(forDate);
-    } catch {
-      return false;
+      await eodApi.accrueDaily(forDate);
+      return { success: true };
+    } catch (err) {
+      const errorMsg = extractEodError(err, 'Interest accrual failed');
+      setError(errorMsg);
+      return { success: false, error: errorMsg };
     } finally {
       setLoading(false);
     }
   }, []);
 
-  const postInterest = useCallback(async () => {
+  const postInterest = useCallback(async (): Promise<{ success: boolean; error?: string }> => {
     setLoading(true);
+    setError(null);
     try {
-      return await eodApi.postInterest();
-    } catch {
-      return false;
+      await eodApi.postInterest();
+      return { success: true };
+    } catch (err) {
+      const errorMsg = extractEodError(err, 'Interest posting failed');
+      setError(errorMsg);
+      return { success: false, error: errorMsg };
     } finally {
       setLoading(false);
     }

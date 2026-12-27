@@ -19,6 +19,10 @@ import { Admin } from '@/pages/Admin';
 import { Statements } from '@/pages/Statements';
 import { Login } from '@/pages/Login';
 import { Register } from '@/pages/Register';
+import { ForgotPassword } from '@/pages/ForgotPassword';
+import { ResetPassword } from '@/pages/ResetPassword';
+import { VerifyEmail } from '@/pages/VerifyEmail';
+import { Profile } from '@/pages/Profile';
 import { StaffDashboard } from '@/pages/StaffDashboard';
 import { StaffManagement } from '@/pages/StaffManagement';
 
@@ -32,9 +36,9 @@ function App() {
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
-            <Route path="/forgot-password" element={<div className="min-h-screen flex items-center justify-center bg-gray-50"><div className="text-center p-8"><h1 className="text-2xl font-bold text-gray-900">Forgot Password</h1><p className="mt-4 text-gray-600">Password reset page coming soon</p></div></div>} />
-            <Route path="/verify-email" element={<div className="min-h-screen flex items-center justify-center bg-gray-50"><div className="text-center p-8"><h1 className="text-2xl font-bold text-gray-900">Verify Email</h1><p className="mt-4 text-gray-600">Email verification page coming soon</p></div></div>} />
-            <Route path="/reset-password" element={<div className="min-h-screen flex items-center justify-center bg-gray-50"><div className="text-center p-8"><h1 className="text-2xl font-bold text-gray-900">Reset Password</h1><p className="mt-4 text-gray-600">Password reset page coming soon</p></div></div>} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/verify-email" element={<VerifyEmail />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
           </Route>
 
           {/* Customer protected routes */}
@@ -47,6 +51,7 @@ function App() {
             <Route path="/standing-instructions" element={<StandingInstructions />} />
             <Route path="/statements" element={<Statements />} />
             <Route path="/fraud" element={<FraudAlerts />} />
+            <Route path="/profile" element={<Profile />} />
           </Route>
 
           {/* Staff/Admin protected routes */}
@@ -62,13 +67,14 @@ function App() {
             <Route path="/staff/eod" element={<Eod />} />
             <Route path="/staff/maker-checker" element={<MakerChecker />} />
             <Route path="/staff/audit" element={<AuditLog />} />
-            <Route path="/staff/admin" element={<Admin />} />
             <Route path="/staff/statements" element={<Statements />} />
+            <Route path="/staff/profile" element={<Profile />} />
           </Route>
 
           {/* Admin only routes */}
           <Route element={<ProtectedRoute allowedRoles={['SuperAdmin', 'Admin']} requireStaff={true}><MainLayout /></ProtectedRoute>}>
             <Route path="/admin" element={<Admin />} />
+            <Route path="/staff/admin" element={<Navigate to="/admin" replace />} />
             <Route path="/staff/management" element={<StaffManagement />} />
           </Route>
 

@@ -2,17 +2,21 @@ import { useState, useEffect } from 'react';
 import { useFraudAlerts } from '@/hooks/useApi';
 import { useAuth } from '@/hooks/useAuth';
 import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Alert } from '@/components/ui/Alert';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/Table';
-import { Badge } from '@/components/ui/Badge';
-import { AlertTriangle, Shield } from 'lucide-react';
+import { AlertTriangle, Shield, CheckCircle, XCircle, RefreshCw } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
 
 export function FraudAlerts() {
-  const { user } = useAuth();
-  const { alerts, loading, fetchAlerts } = useFraudAlerts();
+  const { user, hasPermission } = useAuth();
+  const { alerts, loading, fetchAlerts, updateAlert } = useFraudAlerts();
   const [search, setSearch] = useState('');
+  const [processingId, setProcessingId] = useState<number | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'danger'; message: string } | null>(null);
 
   const isCustomer = user?.type === 'Customer';
+  const canReview = !isCustomer && (hasPermission('fraud.review') || hasPermission('fraud.resolve'));
 
   useEffect(() => {
     fetchAlerts();
@@ -24,9 +28,28 @@ export function FraudAlerts() {
     a.ruleCode.toLowerCase().includes(search.toLowerCase())
   );
 
+  const handleAction = async (id: number, action: 'resolve' | 'dismiss') => {
+    setFeedback(null);
+    setProcessingId(id);
+    const result = await updateAlert(id, action);
+    if (result.success) {
+      setFeedback({
+        type: 'success',
+        message: action === 'resolve'
+          ? `Alert #${id} marked as ${result.status}.`
+          : `Alert #${id} dismissed.`,
+      });
+    } else {
+      setFeedback({ type: 'danger', message: result.error || 'Failed to update fraud alert.' });
+    }
+    setProcessingId(null);
+  };
+
+  const columnCount = (isCustomer ? 7 : 8) + (canReview ? 1 : 0);
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Shield className="w-6 h-6 text-danger-600" />
           <div>
@@ -34,7 +57,7 @@ export function FraudAlerts() {
             <p className="text-gray-500 mt-1">{isCustomer ? 'Alerts raised on your accounts and transactions' : 'Real-time rule evaluation on every transaction'}</p>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
             <input
@@ -42,13 +65,23 @@ export function FraudAlerts() {
               placeholder="Search alerts..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-64 pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
+              className="w-64 pl-10 pr-4 py-2 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
+          <Button variant="outline" onClick={fetchAlerts} disabled={loading}>
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
         </div>
       </div>
 
-      <div className="card mb-6">
+      {feedback && (
+        <Alert variant={feedback.type} dismissible onDismiss={() => setFeedback(null)}>
+          {feedback.message}
+        </Alert>
+      )}
+
+      <Card>
         <div className="p-6 border-b border-gray-200">
           <h3 className="text-lg font-semibold flex items-center gap-2">
             <AlertTriangle className="w-5 h-5 text-warning-600" />
@@ -75,21 +108,11 @@ export function FraudAlerts() {
             </div>
           </div>
         </div>
-      </div>
+      </Card>
 
-      <div className="card">
+      <Card>
         <div className="p-6 border-b border-gray-200 flex flex-wrap items-center justify-between gap-4">
-          <h3 className="text-lg font-semibold">Fraud Alerts</h3>
-          <div className="relative">
-            <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
-            <input
-              type="text"
-              placeholder="Search alerts..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-64 pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
-            />
-          </div>
+          <h3 className="text-lg font-semibold">Fraud Alerts ({filteredAlerts.length})</h3>
         </div>
         <div className="overflow-x-auto">
           <Table>
@@ -103,6 +126,7 @@ export function FraudAlerts() {
                 <TableHead>Details</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Created</TableHead>
+                {canReview && <TableHead className="text-right">Workflow</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -120,7 +144,7 @@ export function FraudAlerts() {
                       'bg-success-50 text-success-700'
                     }`}>{alert.actionTaken}</span>
                   </TableCell>
-                  <TableCell className="text-gray-500 text-xs max-w-xs truncate">{alert.detailsJson}</TableCell>
+                  <TableCell className="text-gray-500 text-xs max-w-xs truncate" title={alert.detailsJson}>{alert.detailsJson}</TableCell>
                   <TableCell>
                     <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
                       alert.status === 'Open' ? 'bg-warning-50 text-warning-700' :
@@ -129,17 +153,47 @@ export function FraudAlerts() {
                     }`}>{alert.status}</span>
                   </TableCell>
                   <TableCell className="text-gray-500 text-sm">{formatDate(alert.createdAt)}</TableCell>
+                  {canReview && (
+                    <TableCell className="text-right">
+                      {alert.status === 'Open' ? (
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            size="sm"
+                            variant="success"
+                            disabled={processingId === alert.id}
+                            onClick={() => handleAction(alert.id, 'resolve')}
+                          >
+                            <CheckCircle className="w-4 h-4" />
+                            Resolve
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={processingId === alert.id}
+                            onClick={() => handleAction(alert.id, 'dismiss')}
+                          >
+                            <XCircle className="w-4 h-4" />
+                            Dismiss
+                          </Button>
+                        </div>
+                      ) : (
+                        <span className="text-sm text-gray-500">Reviewed</span>
+                      )}
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
               {filteredAlerts.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={isCustomer ? 7 : 8} className="text-center text-gray-500 py-8">No fraud alerts found.</TableCell>
+                  <TableCell colSpan={columnCount} className="text-center text-gray-500 py-8">
+                    {loading ? 'Loading fraud alerts...' : 'No fraud alerts found.'}
+                  </TableCell>
                 </TableRow>
               )}
             </TableBody>
           </Table>
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

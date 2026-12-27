@@ -25,16 +25,19 @@ import {
 import { formatCurrency, formatDate, cn } from '@/lib/utils';
 
 export function Dashboard() {
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, hasPermission } = useAuth();
   const { customers, loading: customersLoading, fetchCustomers, fetchMe } = useCustomers();
   const { accounts, loading: accountsLoading, fetchAccounts, fetchMyAccounts } = useAccounts();
   const { alerts, loading: fraudLoading, fetchAlerts } = useFraudAlerts();
-  const { runTrialBalance, loading: eodLoading } = useEod();
+  const { runTrialBalance, loading: eodLoading, error: eodError } = useEod();
+  const staffBase = user?.type === 'Staff' ? '/staff' : '';
   const [trialResult, setTrialResult] = useState<{ balanced: boolean; totalDebits: number; totalCredits: number; difference: number; journalCount: number } | null>(null);
   const [runningTrial, setRunningTrial] = useState(false);
 
   const isCustomer = user?.type === 'Customer';
   const customerId = user?.id;
+
+  const loading = customersLoading || accountsLoading || fraudLoading || eodLoading || runningTrial;
 
   useEffect(() => {
     if (isCustomer) {
@@ -51,15 +54,15 @@ export function Dashboard() {
   const handleTrialBalance = async () => {
     setRunningTrial(true);
     try {
-      const result = await (await import('@/hooks/useApi')).useEod().runTrialBalance();
-      setTrialResult(result);
+      const response = await runTrialBalance();
+      setTrialResult(response.success && response.data ? response.data : null);
     } finally {
       setRunningTrial(false);
     }
   };
 
-  const customerAccounts = isCustomer ? accounts : accounts;
-  const customerAlerts = isCustomer ? alerts : alerts;
+  const customerAccounts = accounts;
+  const customerAlerts = alerts;
 
   const stats = isCustomer ? [
     {
@@ -129,16 +132,16 @@ export function Dashboard() {
           <p className="text-gray-500 mt-1">{isCustomer ? 'Your personal banking overview' : 'Live operations overview'}</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={() => window.location.reload()}>
-            <RefreshCw className="w-4 h-4 mr-2" />
+          <Button variant="outline" onClick={() => window.location.reload()} disabled={loading}>
+            <RefreshCw className={runningTrial ? 'w-4 h-4 mr-2 animate-spin' : 'w-4 h-4 mr-2'} />
             Refresh
           </Button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {stats.map((stat) => (
-          <div key={stat.name} className="card-hover">
+        {stats.map((stat, index) => (
+          <div key={`${stat.name}-${index}`} className="card-hover">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-500">{stat.name}</p>
@@ -154,7 +157,7 @@ export function Dashboard() {
 
       {!isCustomer && (
         <>
-        <div className="grid lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2">
             <Card>
               <CardHeader>
@@ -162,10 +165,17 @@ export function Dashboard() {
               </CardHeader>
               <CardContent>
                 <div className="space-y-4">
-                  <Button onClick={handleTrialBalance} disabled={runningTrial} className="w-full sm:w-auto">
-                    <RefreshCw className={runningTrial ? 'w-4 h-4 mr-2 animate-spin' : 'w-4 h-4 mr-2'} />
-                    {runningTrial ? 'Running...' : 'Run Trial Balance'}
-                  </Button>
+                  {hasPermission('eod.run') && (
+                    <Button onClick={handleTrialBalance} disabled={runningTrial || !hasPermission('eod.run')} className="w-full sm:w-auto">
+                      <RefreshCw className={runningTrial ? 'w-4 h-4 mr-2 animate-spin' : 'w-4 h-4 mr-2'} />
+                      {runningTrial ? 'Running...' : 'Run Trial Balance'}
+                    </Button>
+                  )}
+                  {eodError && (
+                    <Alert variant="danger">
+                      Trial balance failed: {eodError}
+                    </Alert>
+                  )}
                   {trialResult && (
                     <Alert variant={trialResult.balanced ? 'success' : 'danger'}>
                       <div className="flex items-center justify-between">
@@ -191,236 +201,247 @@ export function Dashboard() {
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <Link to="/transfers" className="block">
-                    <Button variant="outline" className="w-full justify-start gap-2">
-                      <ArrowLeftRight className="w-4 h-4" />
-                      New Transfer
-                    </Button>
-                  </Link>
-                  <Link to="/holds" className="block">
-                    <Button variant="outline" className="w-full justify-start gap-2">
-                      <Wallet className="w-4 h-4" />
-                      Place Hold
-                    </Button>
-                  </Link>
-                  <Link to="/customers" className="block">
-                    <Button className="w-full justify-start gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-lg hover:shadow-xl transition-all duration-200 border-0">
-                      <Users className="w-4 h-4" />
-                      Onboard Customer
-                    </Button>
-                  </Link>
-                  <Link to="/split-payments" className="block">
-                    <Button variant="outline" className="w-full justify-start gap-2">
-                      <GitBranch className="w-4 h-4" />
-                      Split Payment
-                    </Button>
-                  </Link>
-                  <Link to="/eod" className="block">
-                    <Button variant="outline" className="w-full justify-start gap-2">
-                      <Activity className="w-4 h-4" />
-                      Run EOD Jobs
-                    </Button>
-                  </Link>
-                  <Link to="/maker-checker" className="block">
-                    <Button variant="outline" className="w-full justify-start gap-2">
-                      <GitMerge className="w-4 h-4" />
-                      Maker-Checker Queue
-                    </Button>
-                  </Link>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-        </>
-      )}
-
-      {isCustomer && (
-        <div className="grid lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2">
-            <Card>
-              <CardHeader>
-                <CardTitle>Your Accounts</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-2">
-                  <Link to="/accounts" className="block">
-                    <Button variant="outline" className="w-full justify-start gap-2">
-                      <CreditCard className="w-4 h-4" />
-                      View All Accounts
-                    </Button>
-                  </Link>
-                  <Link to="/transfers" className="block mt-2">
-                    <Button variant="outline" className="w-full justify-start gap-2">
-                      <ArrowLeftRight className="w-4 h-4" />
-                      New Transfer
-                    </Button>
-                  </Link>
-                  <Link to="/holds" className="block mt-2">
-                    <Button variant="outline" className="w-full justify-start gap-2">
-                      <Wallet className="w-4 h-4" />
-                      Place Hold
-                    </Button>
-                  </Link>
-                  <Link to="/statements" className="block mt-2">
-                    <Button variant="outline" className="w-full justify-start gap-2">
-                      <FileText className="w-4 h-4" />
-                      Download Statement
-                    </Button>
-                  </Link>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          <div className="lg:col-span-1">
-            <Card>
-              <CardHeader>
-                <CardTitle>Account Summary</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  {customerAccounts.slice(0, 3).map((account) => (
-                    <div key={account.id} className="p-3 border rounded-lg bg-gray-50">
-                      <div className="flex justify-between items-start">
-                        <div>
-                          <p className="text-sm font-medium text-gray-900">{account.accountNumber}</p>
-                          <p className="text-xs text-gray-500">{account.accountType} • {account.currency}</p>
-                          <span className="mt-1 inline-block"><StatusBadge status={account.status} /></span>
-                        </div>
-                        <div className="text-right">
-                          <p className="font-bold text-gray-900">{formatCurrency(account.availableBalance, account.currency)}</p>
-                          <p className="text-xs text-gray-500">Available</p>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                  {customerAccounts.length === 0 && (
-                    <div className="text-center text-gray-500 py-8">
-                      <p>No accounts found.</p>
-                      <p className="text-sm mt-2">Contact support to open an account.</p>
-                    </div>
+                  {hasPermission('transfers.create') && (
+                    <Link to={`${staffBase}/transfers`} className="block">
+                      <Button variant="outline" className="w-full justify-start gap-2">
+                        <ArrowLeftRight className="w-4 h-4" />
+                        New Transfer
+                      </Button>
+                    </Link>
+                  )}
+                  {hasPermission('holds.place') && (
+                    <Link to={`${staffBase}/holds`} className="block">
+                      <Button variant="outline" className="w-full justify-start gap-2">
+                        <Wallet className="w-4 h-4" />
+                        Place Hold
+                      </Button>
+                    </Link>
+                  )}
+                  {hasPermission('customers.create') && (
+                    <Link to={`${staffBase}/customers`} className="block">
+                      <Button variant="primary" className="w-full justify-start gap-2">
+                        <Users className="w-4 h-4" />
+                        Onboard Customer
+                      </Button>
+                    </Link>
+                  )}
+                  {hasPermission('split_payments.create') && (
+                    <Link to={`${staffBase}/split-payments`} className="block">
+                      <Button variant="outline" className="w-full justify-start gap-2">
+                        <GitBranch className="w-4 h-4" />
+                        Split Payment
+                      </Button>
+                    </Link>
+                  )}
+                  {hasPermission('eod.run') && (
+                    <Link to={`${staffBase}/eod`} className="block">
+                      <Button variant="outline" className="w-full justify-start gap-2">
+                        <Activity className="w-4 h-4" />
+                        Run EOD Jobs
+                      </Button>
+                    </Link>
+                  )}
+                  {hasPermission('maker_checker.view') && (
+                    <Link to={`${staffBase}/maker-checker`} className="block">
+                      <Button variant="outline" className="w-full justify-start gap-2">
+                        <GitMerge className="w-4 h-4" />
+                        Maker-Checker Queue
+                      </Button>
+                    </Link>
                   )}
                 </div>
               </CardContent>
             </Card>
           </div>
         </div>
-      )}
-
-      {!isCustomer && (
-        <>
-        <div className="grid lg:grid-cols-2 gap-6">
-          <Card>
-            <CardHeader className="flex items-center justify-between">
-              <CardTitle>Recent Accounts</CardTitle>
-              <Link to="/accounts" className="text-sm text-primary-600 hover:underline">
-                View all <ExternalLink className="w-3 h-3 inline ml-1" />
-              </Link>
-            </CardHeader>
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Account</TableHead>
-                    <TableHead>Customer</TableHead>
-                    <TableHead>Currency</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Balance</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {accounts.slice(0, 5).map((account) => (
-                    <TableRow key={account.id}>
-                      <TableCell><strong>{account.accountNumber}</strong></TableCell>
-                      <TableCell>{account.customerCode}</TableCell>
-                      <TableCell>{account.currency}</TableCell>
-                      <TableCell><StatusBadge status={account.status} /></TableCell>
-                      <TableCell className="text-right">{formatCurrency(account.ledgerBalance, account.currency)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+        </>)}
+        {isCustomer && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-2">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Your Accounts</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-2">
+                    <Link to="/accounts" className="block">
+                      <Button variant="outline" className="w-full justify-start gap-2">
+                        <CreditCard className="w-4 h-4" />
+                        View All Accounts
+                      </Button>
+                    </Link>
+                    <Link to="/transfers" className="block mt-2">
+                      <Button variant="outline" className="w-full justify-start gap-2">
+                        <ArrowLeftRight className="w-4 h-4" />
+                        New Transfer
+                      </Button>
+                    </Link>
+                    <Link to="/holds" className="block mt-2">
+                      <Button variant="outline" className="w-full justify-start gap-2">
+                        <Wallet className="w-4 h-4" />
+                        Place Hold
+                      </Button>
+                    </Link>
+                    <Link to="/statements" className="block mt-2">
+                      <Button variant="outline" className="w-full justify-start gap-2">
+                        <FileText className="w-4 h-4" />
+                        Download Statement
+                      </Button>
+                    </Link>
+                  </div>
+                </CardContent>
+              </Card>
             </div>
-          </Card>
 
+            <div className="lg:col-span-1">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Account Summary</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-4">
+                    {customerAccounts.slice(0, 3).map((account, index) => (
+                      <div key={`account-${account.id}-${index}`} className="p-3 border rounded-lg bg-gray-50">
+                        <div className="flex justify-between items-start">
+                          <div>
+                            <p className="text-sm font-medium text-gray-900">{account.accountNumber}</p>
+                            <p className="text-xs text-gray-500">{account.accountType} • {account.currency}</p>
+                            <span className="mt-1 inline-block"><StatusBadge status={account.status} /></span>
+                          </div>
+                          <div className="text-right">
+                            <p className="font-bold text-gray-900">{formatCurrency(account.availableBalance, account.currency)}</p>
+                            <p className="text-xs text-gray-500">Available</p>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                    {customerAccounts.length === 0 && (
+                      <div className="text-center text-gray-500 py-8">
+                        <p>No accounts found.</p>
+                        <p className="text-sm mt-2">Contact support to open an account.</p>
+                      </div>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          </div>
+        )}
+        {!isCustomer && (
+          <>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card>
+              <CardHeader className="flex items-center justify-between">
+                <CardTitle>Recent Accounts</CardTitle>
+                <Link to={`${staffBase}/accounts`} className="text-sm text-primary-600 hover:underline">
+                  View all <ExternalLink className="w-3 h-3 inline ml-1" />
+                </Link>
+              </CardHeader>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Account</TableHead>
+                      <TableHead>Customer</TableHead>
+                      <TableHead>Currency</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Balance</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {accounts.slice(0, 5).map((account, index) => (
+                      <TableRow key={`account-${account.id}-${index}`}>
+                        <TableCell><strong>{account.accountNumber}</strong></TableCell>
+                        <TableCell>{account.customerCode}</TableCell>
+                        <TableCell>{account.currency}</TableCell>
+                        <TableCell><StatusBadge status={account.status} /></TableCell>
+                        <TableCell className="text-right">{formatCurrency(account.ledgerBalance, account.currency)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex items-center justify-between">
+                <CardTitle>Open Fraud Alerts</CardTitle>
+                <Link to={`${staffBase}/fraud`} className="text-sm text-primary-600 hover:underline">
+                  View all <ExternalLink className="w-3 h-3 inline ml-1" />
+                </Link>
+              </CardHeader>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Alert Code</TableHead>
+                      <TableHead>Customer</TableHead>
+                      <TableHead>Rule</TableHead>
+                      <TableHead>Action</TableHead>
+                      <TableHead>Time</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {alerts.filter(a => a.status === 'Open').slice(0, 5).map((alert, index) => (
+                      <TableRow key={`alert-${alert.id}-${index}`}>
+                        <TableCell><code className="text-xs">{alert.alertCode}</code></TableCell>
+                        <TableCell>{alert.customerCode}</TableCell>
+                        <TableCell>{alert.ruleCode}</TableCell>
+                        <TableCell><Badge variant={['BlockAndFreeze'].includes(alert.actionTaken) ? 'danger' : 'warning'}>{alert.actionTaken}</Badge></TableCell>
+                        <TableCell className="text-gray-500 text-sm">{formatDate(alert.createdAt)}</TableCell>
+                      </TableRow>
+                    ))}
+                    {alerts.filter(a => a.status === 'Open').length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="text-center text-gray-500 py-8">No open fraud alerts</td>
+                      </tr>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </Card>
+          </div>
+          </>
+        )}
+
+        {isCustomer && customerAlerts.length > 0 && (
           <Card>
             <CardHeader className="flex items-center justify-between">
-              <CardTitle>Open Fraud Alerts</CardTitle>
+              <CardTitle>Your Fraud Alerts</CardTitle>
               <Link to="/fraud" className="text-sm text-primary-600 hover:underline">
                 View all <ExternalLink className="w-3 h-3 inline ml-1" />
               </Link>
             </CardHeader>
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Alert Code</TableHead>
-                    <TableHead>Customer</TableHead>
-                    <TableHead>Rule</TableHead>
-                    <TableHead>Action</TableHead>
-                    <TableHead>Time</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {alerts.slice(0, 5).map((alert) => (
-                    <TableRow key={alert.id}>
-                      <TableCell><code className="text-xs">{alert.alertCode}</code></TableCell>
-                      <TableCell>{alert.customerCode}</TableCell>
-                      <TableCell>{alert.ruleCode}</TableCell>
-                      <TableCell><Badge variant={['BlockAndFreeze'].includes(alert.actionTaken) ? 'danger' : 'warning'}>{alert.actionTaken}</Badge></TableCell>
-                      <TableCell className="text-gray-500 text-sm">{formatDate(alert.createdAt)}</TableCell>
+            <CardContent>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Alert Code</TableHead>
+                      <TableHead>Customer</TableHead>
+                      <TableHead>Rule</TableHead>
+                      <TableHead>Action</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Time</TableHead>
                     </TableRow>
-                  ))}
-                  {alerts.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="text-center text-gray-500 py-8">No open fraud alerts</td>
-                    </tr>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
+                  </TableHeader>
+                  <TableBody>
+                    {customerAlerts.slice(0, 5).map((alert, index) => (
+                      <TableRow key={`alert-${alert.id}-${index}`}>
+                        <TableCell><code className="text-xs">{alert.alertCode}</code></TableCell>
+                        <TableCell>{alert.customerCode}</TableCell>
+                        <TableCell>{alert.ruleCode}</TableCell>
+                        <TableCell><Badge variant={['BlockAndFreeze'].includes(alert.actionTaken) ? 'danger' : 'warning'}>{alert.actionTaken}</Badge></TableCell>
+                        <TableCell><span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${alert.status === 'Open' ? 'bg-warning-50 text-warning-700' : 'bg-success-50 text-success-700'}`}>{alert.status}</span></TableCell>
+                        <TableCell className="text-gray-500 text-sm">{formatDate(alert.createdAt)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </CardContent>
           </Card>
-        </div>
-        </>
-      )}
-
-      {isCustomer && customerAlerts.length > 0 && (
-        <Card>
-          <CardHeader className="flex items-center justify-between">
-            <CardTitle>Your Fraud Alerts</CardTitle>
-            <Link to="/fraud" className="text-sm text-primary-600 hover:underline">
-              View all <ExternalLink className="w-3 h-3 inline ml-1" />
-            </Link>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Alert Code</TableHead>
-                    <TableHead>Rule</TableHead>
-                    <TableHead>Action</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Time</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {customerAlerts.slice(0, 5).map((alert) => (
-                    <TableRow key={alert.id}>
-                      <TableCell><code className="text-xs">{alert.alertCode}</code></TableCell>
-                      <TableCell>{alert.ruleCode}</TableCell>
-                      <TableCell><Badge variant={['BlockAndFreeze'].includes(alert.actionTaken) ? 'danger' : 'warning'}>{alert.actionTaken}</Badge></TableCell>
-                      <TableCell><span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${alert.status === 'Open' ? 'bg-warning-50 text-warning-700' : 'bg-success-50 text-success-700'}`}>{alert.status}</span></TableCell>
-                      <TableCell className="text-gray-500 text-sm">{formatDate(alert.createdAt)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-    </div>
+        )}
+      </div>
   );
 }

@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { Plus, Search, Filter, MoreHorizontal, Edit, Eye, Trash2 } from 'lucide-react';
 import { customerApi } from '@/services/api';
 import { formatCurrency, formatDate } from '@/lib/utils';
+import { useAuth } from '@/hooks/useAuth';
 
 const onboardSchema = z.object({
   firstName: z.string().min(1, 'First name is required'),
@@ -28,7 +29,8 @@ const onboardSchema = z.object({
 type OnboardForm = z.infer<typeof onboardSchema>;
 
 export function Customers() {
-  const { customers, loading, fetchCustomers, onboard, updateKyc } = useCustomers();
+  const { customers, loading, fetchCustomers, onboard, update, updateKyc } = useCustomers();
+  const { user, hasPermission } = useAuth();
   const [search, setSearch] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<import('@/types').Customer | null>(null);
@@ -59,19 +61,49 @@ export function Customers() {
   const handleOnboard = async (data: OnboardForm) => {
     setOnboardError('');
     setOnboardSuccess('');
-    const result = await onboard(data);
+    setErrorMessage('');
+    const result = editingCustomer
+      ? await update(editingCustomer.id, data)
+      : await onboard(data);
     if (result?.success) {
-      setOnboardSuccess('Customer onboarded successfully!');
+      setOnboardSuccess(editingCustomer ? 'Customer updated successfully!' : 'Customer onboarded successfully!');
       setShowModal(false);
+      setEditingCustomer(null);
       reset();
       await fetchCustomers();
     } else {
-      setOnboardError(result?.error || 'Onboarding failed');
+      setOnboardError(result?.error || (editingCustomer ? 'Update failed' : 'Onboarding failed'));
     }
   };
 
-  const handleKycUpdate = async (id: number, status: 'Verified' | 'Frozen') => {
-    await updateKyc(id, status);
+  const handleEditCustomer = (customer: import('@/types').Customer) => {
+    setOnboardError('');
+    setOnboardSuccess('');
+    setErrorMessage('');
+    setEditingCustomer(customer);
+    reset({
+      firstName: customer.firstName,
+      lastName: customer.lastName,
+      email: customer.email,
+      panNumber: customer.panNumber,
+      aadhaarNumber: customer.aadhaarNumber || '',
+      phoneNumber: customer.phoneNumber || '',
+    });
+    setShowModal(true);
+  };
+
+  const handleKycUpdate = async (customer: import('@/types').Customer) => {
+    if (!hasPermission('customers.kyc_update')) return;
+    const nextStatus: 'Verified' | 'Frozen' = customer.kycStatus === 'Verified' ? 'Frozen' : 'Verified';
+    setErrorMessage('');
+    setOnboardError('');
+    setOnboardSuccess('');
+    const result = await updateKyc(customer.id, nextStatus);
+    if (result?.success) {
+      setOnboardSuccess(`KYC status for ${customer.firstName} ${customer.lastName} updated to ${nextStatus}.`);
+    } else {
+      setErrorMessage(result?.error || 'Failed to update KYC status.');
+    }
   };
 
   const handleViewCustomer = (customer: import('@/types').Customer) => {
@@ -79,12 +111,16 @@ export function Customers() {
   };
 
   const handleDeleteCustomer = async (id: number) => {
+    setErrorMessage('');
+    setOnboardSuccess('');
     try {
       await customerApi.delete(id);
       setDeleteConfirm(null);
+      setOnboardSuccess('Customer deleted successfully.');
       await fetchCustomers();
     } catch (err: any) {
-      setErrorMessage(err.response?.data?.error || err.message || 'Failed to delete customer');
+      setDeleteConfirm(null);
+      setErrorMessage(err.response?.data?.error || err.response?.data?.message || err.message || 'Failed to delete customer');
     }
   };
 
@@ -92,13 +128,15 @@ export function Customers() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-gray-900">Customer Management</h1>
-        <Button onClick={() => { setEditingCustomer(null); setShowModal(true); reset(); }} className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-lg hover:shadow-xl transition-all duration-200 border-0">
-          <Plus className="w-4 h-4 mr-2" />
-          Onboard Customer
-        </Button>
+        {hasPermission('customers.create') && (
+          <Button onClick={() => { setEditingCustomer(null); setOnboardError(''); setErrorMessage(''); setOnboardSuccess(''); setShowModal(true); reset(); }} variant="primary">
+            <Plus className="w-4 h-4 mr-2" />
+            Onboard Customer
+          </Button>
+        )}
       </div>
 
-      {onboardError && <Alert variant="danger" className="mb-4">{onboardError}</Alert>}
+      {onboardError && !showModal && <Alert variant="danger" className="mb-4" dismissible onDismiss={() => setOnboardError('')}>{onboardError}</Alert>}
       {onboardSuccess && <Alert variant="success" className="mb-4">{onboardSuccess}</Alert>}
       {errorMessage && <Alert variant="danger" className="mb-4">{errorMessage}</Alert>}
 
@@ -146,13 +184,17 @@ export function Customers() {
                     <TableCell>{customer.email}</TableCell>
                     <TableCell><code className="text-xs">{customer.panNumber}</code></TableCell>
                     <TableCell>
-                      <Badge
-                        variant={customer.kycStatus === 'Verified' ? 'success' : customer.kycStatus === 'Frozen' ? 'danger' : 'warning'}
-                        className="cursor-pointer"
-                        onClick={() => handleKycUpdate(customer.id, customer.kycStatus === 'Verified' ? 'Frozen' : 'Verified')}
+                      <span
+                        className={hasPermission('customers.kyc_update') ? 'cursor-pointer' : ''}
+                        title={hasPermission('customers.kyc_update') ? 'Click to toggle KYC status (Verified / Frozen)' : undefined}
+                        onClick={() => handleKycUpdate(customer)}
                       >
-                        {customer.kycStatus}
-                      </Badge>
+                        <Badge
+                          variant={customer.kycStatus === 'Verified' ? 'success' : customer.kycStatus === 'Frozen' ? 'danger' : 'warning'}
+                        >
+                          {customer.kycStatus}
+                        </Badge>
+                      </span>
                     </TableCell>
                     <TableCell>
                       <Badge variant={customer.isActive ? 'success' : 'default'}>
@@ -161,15 +203,21 @@ export function Customers() {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-2">
-                        <Button variant="ghost" size="sm" onClick={() => { setEditingCustomer(customer); setShowModal(true); }}>
-                          <Edit className="w-4 h-4" />
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => handleViewCustomer(customer)} title="View Details">
-                          <Eye className="w-4 h-4" />
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => setDeleteConfirm({ id: customer.id, name: `${customer.firstName} ${customer.lastName}` })} title="Delete Customer">
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
+                        {hasPermission('customers.edit') && (
+                          <Button variant="outline" size="sm" onClick={() => handleEditCustomer(customer)} className="cursor-pointer">
+                            <Edit className="w-4 h-4" />
+                          </Button>
+                        )}
+                        {hasPermission('customers.view') && (
+                          <Button variant="outline" size="sm" onClick={() => handleViewCustomer(customer)} title="View Details" className="cursor-pointer">
+                            <Eye className="w-4 h-4" />
+                          </Button>
+                        )}
+                        {hasPermission('customers.delete') && (
+                          <Button variant="danger" size="sm" onClick={() => setDeleteConfirm({ id: customer.id, name: `${customer.firstName} ${customer.lastName}` })} title="Delete Customer">
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -193,6 +241,7 @@ export function Customers() {
         size="md"
       >
         <form onSubmit={handleSubmit(handleOnboard)} className="space-y-4">
+          {onboardError && <Alert variant="danger" dismissible onDismiss={() => setOnboardError('')}>{onboardError}</Alert>}
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">First Name</label>
@@ -228,7 +277,14 @@ export function Customers() {
 
           <div className="flex justify-end gap-3 pt-4 border-t">
             <Button type="button" variant="outline" onClick={() => { setShowModal(false); setEditingCustomer(null); reset(); }}>Cancel</Button>
-            <Button type="submit" disabled={loading} className="bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-lg hover:shadow-xl transition-all duration-200 border-0">{editingCustomer ? 'Update' : 'Onboard Customer'}</Button>
+            <Button
+              type="submit"
+              disabled={loading}
+              variant="primary"
+              className="cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
+            >
+              {editingCustomer ? 'Update' : 'Onboard Customer'}
+            </Button>
           </div>
         </form>
       </Modal>

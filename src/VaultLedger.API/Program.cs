@@ -133,6 +133,7 @@ builder.Services.AddScoped<ISmsService, SmsService>();
     {
         var db = scope.ServiceProvider.GetRequiredService<VaultLedgerDbContext>();
         db.Database.Migrate();
+        await SystemLedgerProvisioner.EnsureProvisionedAsync(db);
     }
 
     if (app.Environment.IsDevelopment())

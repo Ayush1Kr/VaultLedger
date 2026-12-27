@@ -73,7 +73,10 @@ public class MakerCheckerController : ControllerBase
     [HttpPost("{requestId:int}/approve")]
     public async Task<IActionResult> Approve(int requestId, [FromBody] MakerCheckerDecision decision, CancellationToken ct = default)
     {
-        var result = await _service.ApproveAsync(requestId, decision.CheckerId, decision.Remarks, ct);
+        if (!CurrentUserHelper.IsStaff(User))
+            return StatusCode(403, new { error = "Only staff can approve requests", code = "FORBIDDEN" });
+        var checkerId = CurrentUserHelper.GetUserId(User) ?? decision.CheckerId;
+        var result = await _service.ApproveAsync(requestId, checkerId, decision.Remarks, ct);
         if (!result.Success) return BadRequest(new { error = result.ErrorMessage, status = result.Status });
         return Ok(new { success = true, status = result.Status });
     }
@@ -81,7 +84,10 @@ public class MakerCheckerController : ControllerBase
     [HttpPost("{requestId:int}/reject")]
     public async Task<IActionResult> Reject(int requestId, [FromBody] MakerCheckerDecision decision, CancellationToken ct = default)
     {
-        var result = await _service.RejectAsync(requestId, decision.CheckerId, decision.Remarks, ct);
+        if (!CurrentUserHelper.IsStaff(User))
+            return StatusCode(403, new { error = "Only staff can reject requests", code = "FORBIDDEN" });
+        var checkerId = CurrentUserHelper.GetUserId(User) ?? decision.CheckerId;
+        var result = await _service.RejectAsync(requestId, checkerId, decision.Remarks, ct);
         if (!result.Success) return BadRequest(new { error = result.ErrorMessage, status = result.Status });
         return Ok(new { success = true, status = result.Status });
     }
